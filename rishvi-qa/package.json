@@ -1,0 +1,30 @@
+{
+  "name": "rishvi-qa",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Evidence-based UI QA Antigravity plugin over raw Chrome DevTools Protocol.",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test:unit": "npm run build && node --test tests/unit/*.test.mjs",
+    "test:integration": "npm run build && node --test tests/integration/*.test.mjs",
+    "test": "npm run build && node --test tests/unit/*.test.mjs tests/integration/*.test.mjs",
+    "test:legacy": "node --test tests/legacy/*.test.mjs",
+    "eval:script": "npm run build && node evaluation/run-script-eval.mjs",
+    "fixture:build": "npm --prefix fixtures/angular-app run build",
+    "verify": "npm run typecheck && npm run build && npm run test && npm run eval:script"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.14",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}

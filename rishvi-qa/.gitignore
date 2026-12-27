@@ -1,0 +1,11 @@
+node_modules/
+dist/
+qa-report/
+.rishvi-qa/
+.DS_Store
+fixtures/angular-app/node_modules/
+fixtures/angular-app/dist/
+fixtures/angular-app/.angular/
+evaluation/results/
+evaluation/sandboxes/
+*.log
