@@ -12,10 +12,10 @@ Ships as a copyable plugin with a single self-contained bundled runner (`skills/
 
 ## Using the Plugin (no install required)
 
-Copy `plugin.json` and `skills/` into your workspace or plugin directory, then run:
+Copy `rishvi-qa/plugin.json` and `rishvi-qa/skills/` into your workspace or plugin directory, then run:
 
 ```bash
-node skills/ui-qa/scripts/qa.mjs qa/flows.json
+node rishvi-qa/skills/ui-qa/scripts/qa.mjs qa/flows.json
 ```
 
 Common flags:
@@ -44,7 +44,7 @@ Outputs: `qa-report/report.md`, `qa-report/report.json`, and per-flow/attempt PN
 | `BLOCKED` | `2` | Disallowed host/redirect, app unreachable, cancelled, or session lock contention |
 | `ERROR` | `3` | Invalid CLI/spec config, browser launch failure, or browser crash |
 
-See [skills/ui-qa/SKILL.md](skills/ui-qa/SKILL.md) for the full `flows.json` format, `expectedResponses`, native `<select>`, and saved sessions documentation.
+See [rishvi-qa/skills/ui-qa/SKILL.md](rishvi-qa/skills/ui-qa/SKILL.md) for the full `flows.json` format, `expectedResponses`, native `<select>`, and saved sessions documentation.
 
 ## Development Setup (from a fresh clone)
 
