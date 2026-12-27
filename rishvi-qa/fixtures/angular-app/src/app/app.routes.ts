@@ -1,0 +1,36 @@
+import { Routes } from '@angular/router';
+import {
+  HomePage,
+  LoginPage,
+  AccountPage,
+  RegisterPage,
+  OrderPage,
+  ShippingPage,
+  SearchPage,
+  CrashPage,
+  ExportPage,
+  DelayedPage,
+  SlowForeverPage,
+  EchoPage,
+  FlakyPage,
+  CollidingPage,
+} from './pages';
+
+export const routes: Routes = [
+  { path: '', component: HomePage },
+  { path: 'login', component: LoginPage },
+  { path: 'login-help', component: HomePage },
+  { path: 'account', component: AccountPage },
+  { path: 'register', component: RegisterPage },
+  { path: 'order', component: OrderPage },
+  { path: 'shipping', component: ShippingPage },
+  { path: 'search', component: SearchPage },
+  { path: 'crash', component: CrashPage },
+  { path: 'export', component: ExportPage },
+  { path: 'delayed', component: DelayedPage },
+  { path: 'slow-forever', component: SlowForeverPage },
+  { path: 'echo', component: EchoPage },
+  { path: 'flaky', component: FlakyPage },
+  { path: 'colliding', component: CollidingPage },
+  { path: '**', redirectTo: '' },
+];
