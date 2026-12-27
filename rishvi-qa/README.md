@@ -1,0 +1,101 @@
+# rishvi-qa
+
+Evidence-based UI QA Antigravity plugin over **raw Chrome DevTools Protocol (CDP)** — no Playwright, Puppeteer, or Selenium.
+
+Ships as a copyable plugin with a single self-contained bundled runner (`skills/ui-qa/scripts/qa.mjs`). No `npm install` or `node_modules` is needed at runtime.
+
+## Requirements
+
+- **Node.js 22+**
+- A locally installed Chromium-based browser (auto-detected in order): **Brave Browser**, **Google Chrome**, **Microsoft Edge**, or **Chromium** — or pass `--chrome <path>` / `CHROME_PATH=<path>`.
+- On Linux CI / containers that require disabling the browser sandbox, set `QA_NO_SANDBOX=1` or pass `--no-sandbox`.
+
+## Using the Plugin (no install required)
+
+Copy `plugin.json` and `skills/` into your workspace or plugin directory, then run:
+
+```bash
+node skills/ui-qa/scripts/qa.mjs qa/flows.json
+```
+
+Common flags:
+
+| Flag | Purpose |
+| --- | --- |
+| `--out <dir>` | Report output directory (default: `qa-report`) |
+| `--allow <host>` | Approve an extra hostname (repeatable; `localhost` and `127.0.0.1` are always allowed) |
+| `--session <name>` | Restore a saved login session snapshot for all flows |
+| `--viewport desktop\|mobile\|both` | Viewports to run (default: `both`) |
+| `--timeout <ms>` | Step condition timeout (default: `8000`) |
+| `--settle-timeout <ms>` | Angular/network quiescence timeout (default: `10000`) |
+| `--retries <n>` | Retry count for failed flows (default: `1`; `FLAKY` preserves first-attempt evidence) |
+| `--chrome <path>` | Explicit browser binary path (or set `CHROME_PATH`) |
+| `--no-sandbox` | Pass `--no-sandbox` to the browser (or set `QA_NO_SANDBOX=1`) |
+
+Outputs: `qa-report/report.md`, `qa-report/report.json`, and per-flow/attempt PNG screenshots.
+
+### Exit codes & verdicts
+
+| Verdict | Exit | Meaning |
+| --- | --- | --- |
+| `PASS` | `0` | All flows passed; no blocking issues or unexpected API 4xx |
+| `PARTIAL` | `1` | Non-critical flow (`"critical": false`) `FAIL`/`FLAKY`, or unexpected API 4xx |
+| `FAIL` | `1` | Critical flow `FAIL`/`FLAKY`, uncaught JS/Angular exception, or HTTP 5xx |
+| `BLOCKED` | `2` | Disallowed host/redirect, app unreachable, cancelled, or session lock contention |
+| `ERROR` | `3` | Invalid CLI/spec config, browser launch failure, or browser crash |
+
+See [skills/ui-qa/SKILL.md](skills/ui-qa/SKILL.md) for the full `flows.json` format, `expectedResponses`, native `<select>`, and saved sessions documentation.
+
+## Development Setup (from a fresh clone)
+
+```bash
+cd rishvi-qa
+
+# 1. Install plugin dependencies & build the self-contained bundle
+npm ci
+npm run typecheck
+npm run build
+
+# 2. Install Angular 19 fixture dependencies & build BOTH the Angular app and mock API server
+npm --prefix fixtures/angular-app ci
+npm run fixture:build
+# (Equivalent to: npm --prefix fixtures/angular-app run build:all)
+```
+
+> **Important:** Always run `npm run fixture:build` (or `npm --prefix fixtures/angular-app run build:all`) before running integration tests or evaluation scripts. Running only `ng build` skips compiling `fixtures/angular-app/dist/server/api-server.mjs`, which causes browser tests to fail.
+
+## Running Tests & Evaluations
+
+```bash
+# Unit tests (fast; no browser needed except cdp.test.mjs loopback WS mock)
+npm run test:unit
+
+# Real-browser integration suite (launches Brave/Chrome/Edge/Chromium against fixture)
+npm run test:integration
+# With no-sandbox environments:
+QA_NO_SANDBOX=1 npm run test:integration
+
+# Full suite (typecheck + build + unit + integration)
+npm test
+
+# 5-repeat script evaluation against the planted-bug Angular fixture
+npm run eval:script
+
+# Create 3 isolated whole-skill evaluation sandboxes (outside the repo by default!)
+node evaluation/setup-sandboxes.mjs
+# Override destination with EVAL_SANDBOX_DIR=/path/outside/repo
+
+# Run the fixture server manually for agent trials
+npm --prefix fixtures/angular-app start
+
+# Grade completed agent trials
+node evaluation/grade-skill-eval.mjs
+```
+
+## Security Notes & Limitations
+
+- **Navigation guard:** All top-level navigations (`goto`, redirects, link clicks, popups) are intercepted via CDP `Fetch.enable` and blocked before requests leave the browser for non-allowlisted hosts.
+- **Redaction:** Values passed via `$ENV:NAME`, sensitive URL query params (`token`, `code`, `password`, `key`, etc.), and `Authorization`/`Cookie` headers are redacted to `[REDACTED]` in text reports, logs, traces, and URLs. Binary PNG screenshots are **not** text-redacted.
+- **Saved session files:** Stored at `.rishvi-qa/sessions/<name>.json` (gitignored, never inside `qa-report/`).
+  - On **macOS / Linux**, directories are set to `0700` and snapshot/lock files to `0600`.
+  - On **Windows**, POSIX mode bits (`0600`) do **not** restrict NTFS access. The runner applies a best-effort `icacls` ACL removing inheritance and granting access only to the current user (`%USERNAME%`). If `icacls` fails or is restricted by policy, protection falls back to your Windows user profile directory ACL — avoid running saved sessions in shared writable directories on Windows.

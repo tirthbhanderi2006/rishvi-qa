@@ -31,7 +31,7 @@ Act as an independent QA engineer. Report defects; do not fix app code unless as
 - `--timeout <ms>`: step condition timeout (default: `8000`)
 - `--settle-timeout <ms>`: Angular/network quiescence wait timeout (default: `10000`)
 - `--retries <n>`: retry count for failed flows (default: `1`; flaky keeps first-attempt evidence)
-- `--chrome <path>`: explicit Chromium/Brave/Chrome binary path (or set `CHROME_PATH`)
+- `--chrome <path>`: explicit Chromium/Brave/Chrome/Edge binary path (or set `CHROME_PATH`)
 
 ## Flow format
 ```json
@@ -68,7 +68,7 @@ Act as an independent QA engineer. Report defects; do not fix app code unless as
 - `expectVisible`: `"selector"`
 
 ### Saved sessions & expected responses
-- Use `"saveSession": "name"` on a passing login flow to snapshot cookies + `localStorage` + `sessionStorage` to `.rishvi-qa/sessions/<name>.json` (`0600`, gitignored).
+- Use `"saveSession": "name"` on a passing login flow to snapshot cookies + `localStorage` + `sessionStorage` to `.rishvi-qa/sessions/<name>.json` (`0600` on POSIX, best-effort user-only `icacls` ACL on Windows, gitignored).
 - Use `"session": "name"` on a flow (or spec, or `--session <name>`) to restore that snapshot before first navigation in a fresh browser profile.
 - Use `"expectedResponses": [{ "method": "POST", "url": "/api/endpoint", "status": 401 }]` to whitelist expected 4xx negative-test responses. HTTP 5xx is never excludable.
 

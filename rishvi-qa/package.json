@@ -15,7 +15,7 @@
     "test": "npm run build && node --test tests/unit/*.test.mjs tests/integration/*.test.mjs",
     "test:legacy": "node --test tests/legacy/*.test.mjs",
     "eval:script": "npm run build && node evaluation/run-script-eval.mjs",
-    "fixture:build": "npm --prefix fixtures/angular-app run build",
+    "fixture:build": "npm --prefix fixtures/angular-app run build:all",
     "verify": "npm run typecheck && npm run build && npm run test && npm run eval:script"
   },
   "dependencies": {
