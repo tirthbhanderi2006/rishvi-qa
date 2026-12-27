@@ -172,7 +172,12 @@ describe('rishvi-qa real-browser integration suite', () => {
   });
 
   it('Bug #6: killing browser mid-command rejects promptly without hanging', async () => {
-    const b = await launchBrowser({ width: 1280, height: 720, commandTimeoutMs: 15000 });
+    const b = await launchBrowser({
+      width: 1280,
+      height: 720,
+      commandTimeoutMs: 15000,
+      noSandbox: Boolean(process.env.QA_NO_SANDBOX),
+    });
     try {
       const start = Date.now();
       const pending = b.cdp.send('Page.navigate', { url: `${srv.url}/slow-forever` });

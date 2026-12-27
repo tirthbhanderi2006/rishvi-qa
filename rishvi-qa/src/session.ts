@@ -1,7 +1,42 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { UrlPolicy } from './policy.js';
 import { validateSessionName } from './spec.js';
+
+/**
+ * Restricts file or directory permissions to the current user.
+ * - On POSIX: enforces 0o600 (files) / 0o700 (dirs).
+ * - On Windows: POSIX mode bits do not restrict NTFS access, so we apply a best-effort
+ *   ACL via `icacls` removing inherited ACEs and granting full control only to the current user.
+ *   If `icacls` is unavailable or fails, callers should treat Windows session files as protected
+ *   only by the user's profile ACL (documented in README.md and SKILL.md).
+ */
+function restrictPermissions(targetPath: string, isDirectory: boolean): void {
+  if (process.platform === 'win32') {
+    const user = process.env.USERNAME || (() => {
+      try {
+        return os.userInfo().username;
+      } catch {
+        return '';
+      }
+    })();
+    if (!user) return;
+    const principal = process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\${user}` : user;
+    const grant = isDirectory ? `${principal}:(OI)(CI)F` : `${principal}:F`;
+    try {
+      execFileSync('icacls', [targetPath, '/inheritance:r', '/grant:r', grant], {
+        stdio: 'ignore',
+        timeout: 5000,
+      });
+    } catch {
+      // Best-effort only: limit is documented in README.md / SKILL.md
+    }
+    return;
+  }
+  fs.chmodSync(targetPath, isDirectory ? 0o700 : 0o600);
+}
 
 export interface CookieSnapshot {
   name: string;
@@ -62,11 +97,13 @@ function isProcessAlive(pid: number): boolean {
 export function acquireSessionLock(name: string, cwd = process.cwd(), staleMs = 5 * 60_000): () => void {
   const dir = getSessionsDir(cwd);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  restrictPermissions(dir, true);
   const lockPath = getLockFilePath(name, cwd);
 
   const tryCreate = (): number => {
     const fd = fs.openSync(lockPath, 'wx', 0o600);
     fs.writeFileSync(fd, JSON.stringify({ pid: process.pid, createdAt: Date.now() }), 'utf8');
+    restrictPermissions(lockPath, false);
     return fd;
   };
 
@@ -162,12 +199,13 @@ export function filterSnapshotForPolicy(
 export function saveSessionSnapshot(name: string, snapshot: SessionSnapshot, cwd = process.cwd()): string {
   const dir = getSessionsDir(cwd);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  restrictPermissions(dir, true);
   const filePath = getSessionFilePath(name, cwd);
   const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(snapshot, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
-  fs.chmodSync(tmp, 0o600);
+  restrictPermissions(tmp, false);
   fs.renameSync(tmp, filePath);
-  fs.chmodSync(filePath, 0o600);
+  restrictPermissions(filePath, false);
   return filePath;
 }
 

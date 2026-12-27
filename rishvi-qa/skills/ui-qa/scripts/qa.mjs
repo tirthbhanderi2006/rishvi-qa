@@ -4270,11 +4270,16 @@ var BrowserLaunchError = class extends CdpError {
 var CANDIDATE_BINARIES = [
   "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
   "/Applications/Chromium.app/Contents/MacOS/Chromium",
   "C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe",
   "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+  "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
   "/usr/bin/brave-browser",
   "/usr/bin/google-chrome",
+  "/usr/bin/microsoft-edge",
+  "/usr/bin/microsoft-edge-stable",
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser"
 ];
@@ -4290,7 +4295,7 @@ function findBrowserBinary(explicitPath) {
   for (const candidate of CANDIDATE_BINARIES) {
     if (fs2.existsSync(candidate)) return candidate;
   }
-  throw new BrowserLaunchError("no Chromium-based browser found (Brave/Chrome/Chromium); set CHROME_PATH or --chrome");
+  throw new BrowserLaunchError("no Chromium-based browser found (Brave/Chrome/Edge/Chromium); set CHROME_PATH or --chrome");
 }
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function killProcessTree(proc, signal) {
@@ -4775,7 +4780,9 @@ var Redactor = class {
 };
 
 // src/session.ts
+import { execFileSync } from "node:child_process";
 import fs4 from "node:fs";
+import os2 from "node:os";
 import path4 from "node:path";
 
 // src/spec.ts
@@ -5087,6 +5094,29 @@ function loadSpecFile(specPath) {
 }
 
 // src/session.ts
+function restrictPermissions(targetPath, isDirectory) {
+  if (process.platform === "win32") {
+    const user = process.env.USERNAME || (() => {
+      try {
+        return os2.userInfo().username;
+      } catch {
+        return "";
+      }
+    })();
+    if (!user) return;
+    const principal = process.env.USERDOMAIN ? `${process.env.USERDOMAIN}\\${user}` : user;
+    const grant = isDirectory ? `${principal}:(OI)(CI)F` : `${principal}:F`;
+    try {
+      execFileSync("icacls", [targetPath, "/inheritance:r", "/grant:r", grant], {
+        stdio: "ignore",
+        timeout: 5e3
+      });
+    } catch {
+    }
+    return;
+  }
+  fs4.chmodSync(targetPath, isDirectory ? 448 : 384);
+}
 var SessionLockError = class extends Error {
   code = "BLOCKED";
   constructor(message) {
@@ -5117,10 +5147,12 @@ function isProcessAlive(pid) {
 function acquireSessionLock(name, cwd = process.cwd(), staleMs = 5 * 6e4) {
   const dir = getSessionsDir(cwd);
   fs4.mkdirSync(dir, { recursive: true, mode: 448 });
+  restrictPermissions(dir, true);
   const lockPath = getLockFilePath(name, cwd);
   const tryCreate = () => {
     const fd2 = fs4.openSync(lockPath, "wx", 384);
     fs4.writeFileSync(fd2, JSON.stringify({ pid: process.pid, createdAt: Date.now() }), "utf8");
+    restrictPermissions(lockPath, false);
     return fd2;
   };
   let fd;
@@ -5199,12 +5231,13 @@ function filterSnapshotForPolicy(raw, policy, nowSec = Date.now() / 1e3) {
 function saveSessionSnapshot(name, snapshot, cwd = process.cwd()) {
   const dir = getSessionsDir(cwd);
   fs4.mkdirSync(dir, { recursive: true, mode: 448 });
+  restrictPermissions(dir, true);
   const filePath = getSessionFilePath(name, cwd);
   const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
   fs4.writeFileSync(tmp, JSON.stringify(snapshot, null, 2) + "\n", { encoding: "utf8", mode: 384 });
-  fs4.chmodSync(tmp, 384);
+  restrictPermissions(tmp, false);
   fs4.renameSync(tmp, filePath);
-  fs4.chmodSync(filePath, 384);
+  restrictPermissions(filePath, false);
   return filePath;
 }
 function loadSessionSnapshot(name, policy, cwd = process.cwd()) {

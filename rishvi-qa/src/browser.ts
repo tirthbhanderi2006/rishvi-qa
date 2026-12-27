@@ -24,11 +24,16 @@ export interface BrowserHandle {
 const CANDIDATE_BINARIES = [
   '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
   '/Applications/Chromium.app/Contents/MacOS/Chromium',
   'C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
   '/usr/bin/brave-browser',
   '/usr/bin/google-chrome',
+  '/usr/bin/microsoft-edge',
+  '/usr/bin/microsoft-edge-stable',
   '/usr/bin/chromium',
   '/usr/bin/chromium-browser',
 ];
@@ -45,7 +50,7 @@ export function findBrowserBinary(explicitPath?: string): string {
   for (const candidate of CANDIDATE_BINARIES) {
     if (fs.existsSync(candidate)) return candidate;
   }
-  throw new BrowserLaunchError('no Chromium-based browser found (Brave/Chrome/Chromium); set CHROME_PATH or --chrome');
+  throw new BrowserLaunchError('no Chromium-based browser found (Brave/Chrome/Edge/Chromium); set CHROME_PATH or --chrome');
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
