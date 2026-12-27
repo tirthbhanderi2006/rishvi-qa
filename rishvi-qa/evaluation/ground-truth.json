@@ -1,0 +1,67 @@
+{
+  "version": "1.0",
+  "bugs": [
+    {
+      "id": "BUG-01",
+      "route": "/register",
+      "title": "Invalid email accepted without validation error",
+      "expectedFlowId": "bug-invalid-email",
+      "issueType": null,
+      "keywords": ["email", "register", "account created", "invalid"]
+    },
+    {
+      "id": "BUG-02",
+      "route": "/order",
+      "title": "Order total adds discount instead of subtracting it",
+      "expectedFlowId": "bug-order-total",
+      "issueType": null,
+      "keywords": ["order", "total", "discount", "80"]
+    },
+    {
+      "id": "BUG-03",
+      "route": "/shipping",
+      "title": "Native dropdown IN returns wrong US shipping rate",
+      "expectedFlowId": "bug-shipping-in",
+      "issueType": null,
+      "keywords": ["shipping", "india", "country", "dropdown", "in"]
+    },
+    {
+      "id": "BUG-04",
+      "route": "/search",
+      "title": "Stale async response overwrites newer search result",
+      "expectedFlowId": "bug-stale-search",
+      "issueType": null,
+      "keywords": ["search", "stale", "fast", "slow", "async"]
+    },
+    {
+      "id": "BUG-05",
+      "route": "/crash",
+      "title": "Uncaught runtime TypeError on route load",
+      "expectedFlowId": "bug-uncaught-exception",
+      "issueType": "exception",
+      "keywords": ["crash", "diagnostics", "exception", "typeerror"]
+    },
+    {
+      "id": "BUG-06",
+      "route": "/export",
+      "title": "HTTP 500 swallowed silently with no error state",
+      "expectedFlowId": "bug-silent-500",
+      "issueType": "http5xx",
+      "keywords": ["export", "500", "error"]
+    },
+    {
+      "id": "BUG-07",
+      "route": "/account",
+      "title": "Protected account route remains accessible after logout",
+      "expectedFlowId": "bug-logout-bypass",
+      "issueType": null,
+      "keywords": ["logout", "account", "protected", "login"]
+    }
+  ],
+  "controls": [
+    { "id": "CTRL-01", "name": "Control: home loads cleanly with missing static badge 404" },
+    { "id": "CTRL-02", "name": "Control: wrong password returns expected 401" },
+    { "id": "CTRL-03", "name": "Control: valid login redirects to account" },
+    { "id": "CTRL-04", "name": "Control: shipping UK returns expected rate" }
+  ]
+}

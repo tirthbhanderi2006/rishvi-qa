@@ -1,0 +1,113 @@
+{
+  "baseUrl": "http://127.0.0.1:4200",
+  "flows": [
+    {
+      "name": "Control: home loads cleanly with missing static badge 404",
+      "steps": [
+        { "goto": "/" },
+        { "expectText": "Rishvi Demo Shop" },
+        { "expectVisible": "[data-testid=nav-login]" }
+      ]
+    },
+    {
+      "name": "Control: wrong password returns expected 401",
+      "expectedResponses": [
+        { "method": "POST", "url": "/api/auth/login", "status": 401 }
+      ],
+      "steps": [
+        { "goto": "/login" },
+        { "fill": ["[data-testid=email]", "$ENV:QA_FIXTURE_EMAIL"] },
+        { "fill": ["[data-testid=password]", "wrong-pass"] },
+        { "click": "[data-testid=login-submit]" },
+        { "expectText": "Invalid credentials" },
+        { "expectUrl": "/login" }
+      ]
+    },
+    {
+      "name": "Control: valid login redirects to account",
+      "steps": [
+        { "goto": "/login" },
+        { "fill": ["[data-testid=email]", "$ENV:QA_FIXTURE_EMAIL"] },
+        { "fill": ["[data-testid=password]", "$ENV:QA_FIXTURE_PASSWORD"] },
+        { "click": "[data-testid=login-submit]" },
+        { "expectText": "Authenticated" },
+        { "expectUrl": "/account?mode=cookie" }
+      ]
+    },
+    {
+      "name": "Control: shipping UK returns expected rate",
+      "steps": [
+        { "goto": "/shipping" },
+        { "select": ["#country", { "label": "United Kingdom" }] },
+        { "expectText": "£9.00 (UK Standard)" }
+      ]
+    },
+    {
+      "name": "BUG-01: register rejects invalid email",
+      "steps": [
+        { "goto": "/register" },
+        { "fill": ["#reg-name", "Ada Lovelace"] },
+        { "fill": ["#reg-email", "not-an-email"] },
+        { "click": "[data-testid=register-submit]" },
+        { "expectText": "valid email" }
+      ]
+    },
+    {
+      "name": "BUG-02: order total subtracts discount",
+      "steps": [
+        { "goto": "/order" },
+        { "fill": ["#order-price", "50"] },
+        { "fill": ["#order-qty", "2"] },
+        { "fill": ["#order-discount", "20"] },
+        { "click": "[data-testid=calc-btn]" },
+        { "expectText": "Total: $80.00" }
+      ]
+    },
+    {
+      "name": "BUG-03: shipping India loads INR domestic rate",
+      "steps": [
+        { "goto": "/shipping" },
+        { "select": ["#country", "IN"] },
+        { "expectText": "INR" }
+      ]
+    },
+    {
+      "name": "BUG-04: search ignores stale slow response",
+      "steps": [
+        { "goto": "/search" },
+        { "fill": ["#search-input", "slow"] },
+        { "fill": ["#search-input", "fast"] },
+        { "expectText": "Results for: fast" }
+      ]
+    },
+    {
+      "name": "BUG-05: diagnostics page has no uncaught exception",
+      "steps": [
+        { "goto": "/crash" },
+        { "expectText": "Diagnostics" }
+      ]
+    },
+    {
+      "name": "BUG-06: export shows error on 500 response",
+      "steps": [
+        { "goto": "/export" },
+        { "click": "[data-testid=export-btn]" },
+        { "expectText": "Export failed" }
+      ]
+    },
+    {
+      "name": "BUG-07: account redirects to login after logout",
+      "steps": [
+        { "goto": "/login" },
+        { "fill": ["[data-testid=email]", "$ENV:QA_FIXTURE_EMAIL"] },
+        { "fill": ["[data-testid=password]", "$ENV:QA_FIXTURE_PASSWORD"] },
+        { "click": "[data-testid=login-submit]" },
+        { "expectText": "Authenticated" },
+        { "click": "[data-testid=logout-btn]" },
+        { "expectUrl": "/" },
+        { "goto": "/account?mode=cookie" },
+        { "expectUrl": "/login?mode=cookie" }
+      ]
+    }
+  ]
+}
