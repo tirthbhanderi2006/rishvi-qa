@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFixtureServer } from '../fixtures/angular-app/dist/server/api-server.mjs';
@@ -8,7 +9,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const QA_BIN = path.join(root, 'skills', 'ui-qa', 'scripts', 'qa.mjs');
 const truth = JSON.parse(fs.readFileSync(path.join(here, 'ground-truth.json'), 'utf8'));
-const sandboxesRoot = path.join(here, 'sandboxes');
+const sandboxesRoot = path.resolve(
+  process.env.EVAL_SANDBOX_DIR ?? path.join(os.tmpdir(), 'rishvi-qa-eval-sandboxes'),
+);
 const resultsDir = path.join(here, 'results');
 const REPEATS = Number(process.env.EVAL_REPEATS ?? 5);
 
