@@ -76,15 +76,59 @@ function formatStepLabel(step: FlowStep): string {
       return `fill ${step.selector}`;
     case 'select':
       return `select ${step.selector} (${step.by})`;
+    case 'check':
+      return `check ${step.selector}`;
+    case 'uncheck':
+      return `uncheck ${step.selector}`;
+    case 'hover':
+      return `hover ${step.selector}`;
+    case 'scroll':
+      return step.selector ? `scroll ${step.selector}` : `scroll (${step.x ?? 0}, ${step.y ?? 0})`;
+    case 'upload':
+      return `upload ${step.selector}`;
+    case 'goBack':
+      return 'goBack';
+    case 'reload':
+      return 'reload';
     case 'press':
       return `press ${step.key}`;
     case 'expectText':
       return `expectText "${step.text}"`;
+    case 'expectNotText':
+      return `expectNotText "${step.text}"`;
     case 'expectUrl':
       return `expectUrl ${step.expected}`;
     case 'expectVisible':
       return `expectVisible ${step.selector}`;
+    case 'expectHidden':
+      return `expectHidden ${step.selector}`;
+    case 'expectDisabled':
+      return `expectDisabled ${step.selector}`;
+    case 'expectValue':
+      return `expectValue ${step.selector}`;
+    case 'expectCount':
+      return `expectCount ${step.selector} == ${step.count}`;
+    case 'assertApi':
+      return `assertApi ${step.method} ${step.url} == ${step.status}`;
   }
+}
+
+function resolveUploadPath(rawFilePath: string, opts: CliOptions, cwd: string): string {
+  const allowedRoot = fs.existsSync(opts.uploadDir ?? path.join(cwd, 'qa'))
+    ? fs.realpathSync(opts.uploadDir ?? path.join(cwd, 'qa'))
+    : path.resolve(opts.uploadDir ?? path.join(cwd, 'qa'));
+  const candidate = path.isAbsolute(rawFilePath) ? path.resolve(rawFilePath) : path.resolve(cwd, rawFilePath);
+  if (!fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
+    throw new StepFailureError(`upload file not found: ${rawFilePath}`);
+  }
+  const realCandidate = fs.realpathSync(candidate);
+  const rel = path.relative(allowedRoot, realCandidate);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new PolicyBlockedError(
+      `upload file is outside allowed directory (${allowedRoot}); pass --upload-dir to allow another folder`,
+    );
+  }
+  return realCandidate;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -102,7 +146,7 @@ export async function runSpec(spec: QaSpec, opts: CliOptions, callbacks: RunCall
   // Register all $ENV:* secret values up front before anything can be logged or written
   for (const flow of spec.flows) {
     for (const step of flow.steps) {
-      if (step.kind === 'fill' && step.envName) {
+      if ((step.kind === 'fill' || step.kind === 'expectValue') && step.envName) {
         redactor.registerSecret(process.env[step.envName]);
       }
     }
@@ -204,10 +248,13 @@ export async function runSpec(spec: QaSpec, opts: CliOptions, callbacks: RunCall
     const steps: StepTrace[] = [];
     const issues: IssueRecord[] = [];
     const reqMeta = new Map<string, { url: string; method: string; type: string }>();
+    const observedResponses: Array<{ requestId: string; method: string; url: string; status: number; type: string }> = [];
     const visitedOrigins = new Set<string>();
     const settleTracker = new SettleTracker();
     let blockedNavReason: string | undefined;
     let screenshotFile: string | undefined;
+    let failureScreenshotFile: string | undefined;
+    let failureTextExcerpt: string | undefined;
     let status: AttemptResult['status'] = 'PASS';
     let failedStep: string | undefined;
     let errorMsg: string | undefined;
@@ -352,6 +399,11 @@ export async function runSpec(spec: QaSpec, opts: CliOptions, callbacks: RunCall
         const type = String(params.type ?? reqMeta.get(requestId)?.type ?? 'Other');
         const method = reqMeta.get(requestId)?.method ?? 'GET';
         settleTracker.onResponseHeaders(requestId, resp.mimeType);
+
+        if (type === 'XHR' || type === 'Fetch') {
+          observedResponses.push({ requestId, method: method.toUpperCase(), url, status: respStatus, type });
+          if (observedResponses.length > 500) observedResponses.shift();
+        }
 
         if (respStatus >= 400) {
           const classified = classifyHttpIssue({
@@ -642,6 +694,139 @@ export async function runSpec(spec: QaSpec, opts: CliOptions, callbacks: RunCall
               await waitForAppSettle();
               break;
             }
+            case 'check':
+            case 'uncheck': {
+              const wantChecked = step.kind === 'check';
+              const at = await findUsableTarget(step.selector);
+              const isChecked = await evalJs<boolean>(
+                browser,
+                `(sel) => {
+                  const el = document.querySelector(sel);
+                  if (!el) return false;
+                  if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
+                    return el.checked;
+                  }
+                  const aria = el.getAttribute('aria-checked');
+                  if (aria !== null) return aria === 'true';
+                  throw new Error('element is not a checkbox, radio, or aria-checked control: ' + sel);
+                }`,
+                step.selector,
+              );
+              if (isChecked !== wantChecked) {
+                const mouse = { x: at.x, y: at.y, button: 'left', clickCount: 1 };
+                await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...mouse });
+                await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...mouse });
+                await sleep(60);
+              }
+              const actualChecked = await evalJs<boolean>(
+                browser,
+                `(sel) => {
+                  const el = document.querySelector(sel);
+                  if (!el) return false;
+                  if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
+                    return el.checked;
+                  }
+                  return el.getAttribute('aria-checked') === 'true';
+                }`,
+                step.selector,
+              );
+              if (actualChecked !== wantChecked) {
+                throw new StepFailureError(
+                  `${step.kind} failed on ${step.selector}: expected checked=${wantChecked}, got ${actualChecked}`,
+                );
+              }
+              await waitForAppSettle();
+              break;
+            }
+            case 'hover': {
+              const at = await findUsableTarget(step.selector);
+              await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+              await sleep(100);
+              await waitForAppSettle();
+              break;
+            }
+            case 'scroll': {
+              if (step.selector) {
+                const found = await evalJs<boolean>(
+                  browser,
+                  `(sel) => {
+                    const el = document.querySelector(sel);
+                    if (!el) return false;
+                    el.scrollIntoView({ block: 'center', inline: 'center' });
+                    return true;
+                  }`,
+                  step.selector,
+                );
+                if (!found) throw new StepFailureError(`scroll target not found: ${step.selector}`);
+              } else {
+                await evalJs(
+                  browser,
+                  `(dx, dy) => { window.scrollBy(dx, dy); }`,
+                  step.x ?? 0,
+                  step.y ?? 0,
+                );
+              }
+              await sleep(60);
+              await waitForAppSettle();
+              break;
+            }
+            case 'upload': {
+              const resolvedFile = resolveUploadPath(step.filePath, opts, cwd);
+              const doc = await cdp.send<{ root?: { nodeId?: number } }>('DOM.getDocument', { depth: 1 });
+              const rootNodeId = doc.root?.nodeId;
+              if (!rootNodeId) throw new StepFailureError('failed to read DOM document root for upload');
+              const qRes = await cdp.send<{ nodeId?: number }>('DOM.querySelector', {
+                nodeId: rootNodeId,
+                selector: step.selector,
+              });
+              if (!qRes.nodeId) throw new StepFailureError(`file input not found: ${step.selector}`);
+              const isFileInput = await evalJs<boolean>(
+                browser,
+                `(sel) => {
+                  const el = document.querySelector(sel);
+                  return Boolean(el instanceof HTMLInputElement && el.type === 'file');
+                }`,
+                step.selector,
+              );
+              if (!isFileInput) throw new StepFailureError(`element is not <input type="file">: ${step.selector}`);
+              await cdp.send('DOM.setFileInputFiles', { nodeId: qRes.nodeId, files: [resolvedFile] });
+              const count = await evalJs<number>(
+                browser,
+                `(sel) => {
+                  const el = document.querySelector(sel);
+                  if (!el) return 0;
+                  el.dispatchEvent(new Event('change', { bubbles: true }));
+                  return el.files ? el.files.length : 0;
+                }`,
+                step.selector,
+              );
+              if (count < 1) throw new StepFailureError(`upload did not attach file to ${step.selector}`);
+              await waitForAppSettle();
+              break;
+            }
+            case 'goBack': {
+              const hist = await cdp.send<{ currentIndex?: number; entries?: Array<{ id: number; url: string }> }>(
+                'Page.getNavigationHistory',
+              );
+              const idx = hist.currentIndex ?? 0;
+              const prev = hist.entries?.[idx - 1];
+              if (!prev) throw new StepFailureError('cannot goBack: no previous history entry');
+              const decision = policy.checkUrl(prev.url);
+              if (!decision.allowed) throw new PolicyBlockedError(decision.reason ?? 'history URL blocked');
+              await cdp.send('Page.navigateToHistoryEntry', { entryId: prev.id });
+              await sleep(60);
+              if (blockedNavReason) throw new PolicyBlockedError(blockedNavReason);
+              await waitForAppSettle();
+              break;
+            }
+            case 'reload': {
+              settleTracker.reset();
+              await cdp.send('Page.reload', { ignoreCache: false });
+              await sleep(60);
+              if (blockedNavReason) throw new PolicyBlockedError(blockedNavReason);
+              await waitForAppSettle();
+              break;
+            }
             case 'expectText': {
               await waitForAppSettle();
               await waitUntil(
@@ -651,6 +836,21 @@ export async function runSpec(spec: QaSpec, opts: CliOptions, callbacks: RunCall
                   evalJs<boolean>(
                     browser,
                     `(t) => Boolean(document.body && document.body.innerText.includes(t))`,
+                    step.text,
+                  ),
+                opts.stepTimeoutMs,
+              );
+              break;
+            }
+            case 'expectNotText': {
+              await waitForAppSettle();
+              await waitUntil(
+                browser,
+                `absence of text "${step.text}"`,
+                () =>
+                  evalJs<boolean>(
+                    browser,
+                    `(t) => Boolean(!document.body || !document.body.innerText.includes(t))`,
                     step.text,
                   ),
                 opts.stepTimeoutMs,
@@ -673,6 +873,132 @@ export async function runSpec(spec: QaSpec, opts: CliOptions, callbacks: RunCall
             case 'expectVisible': {
               await waitForAppSettle();
               await findUsableTarget(step.selector);
+              break;
+            }
+            case 'expectHidden': {
+              await waitForAppSettle();
+              await waitUntil(
+                browser,
+                `hidden ${step.selector}`,
+                () =>
+                  evalJs<boolean>(
+                    browser,
+                    `(sel) => {
+                      const el = document.querySelector(sel);
+                      if (!el) return true;
+                      const style = window.getComputedStyle(el);
+                      if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return true;
+                      const r = el.getBoundingClientRect();
+                      return r.width === 0 || r.height === 0;
+                    }`,
+                    step.selector,
+                  ),
+                opts.stepTimeoutMs,
+              );
+              break;
+            }
+            case 'expectDisabled': {
+              await waitForAppSettle();
+              await waitUntil(
+                browser,
+                `disabled ${step.selector}`,
+                () =>
+                  evalJs<boolean>(
+                    browser,
+                    `(sel) => {
+                      const el = document.querySelector(sel);
+                      if (!el) return false;
+                      return Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true' || (el.matches && el.matches(':disabled')));
+                    }`,
+                    step.selector,
+                  ),
+                opts.stepTimeoutMs,
+              );
+              break;
+            }
+            case 'expectValue': {
+              const expected = step.envName ? process.env[step.envName] : step.value;
+              if (expected === undefined) {
+                throw new StepFailureError(`missing environment variable: $ENV:${step.envName}`);
+              }
+              await waitForAppSettle();
+              await waitUntil(
+                browser,
+                `value on ${step.selector}`,
+                async () => {
+                  const actual = await evalJs<string | null>(
+                    browser,
+                    `(sel) => {
+                      const el = document.querySelector(sel);
+                      return el && 'value' in el ? String(el.value ?? '') : null;
+                    }`,
+                    step.selector,
+                  );
+                  return actual === expected;
+                },
+                opts.stepTimeoutMs,
+              );
+              break;
+            }
+            case 'expectCount': {
+              await waitForAppSettle();
+              await waitUntil(
+                browser,
+                `count ${step.count} for ${step.selector}`,
+                async () => {
+                  const n = await evalJs<number>(
+                    browser,
+                    `(sel) => document.querySelectorAll(sel).length`,
+                    step.selector,
+                  );
+                  return n === step.count;
+                },
+                opts.stepTimeoutMs,
+              );
+              break;
+            }
+            case 'assertApi': {
+              await waitForAppSettle();
+              const targetPath = (() => {
+                try {
+                  return step.url.startsWith('/')
+                    ? new URL(step.url, spec.baseUrl).pathname
+                    : new URL(step.url).pathname;
+                } catch {
+                  return step.url;
+                }
+              })();
+              const matches = observedResponses.filter((r) => {
+                if (r.method !== step.method) return false;
+                try {
+                  return new URL(r.url).pathname === targetPath;
+                } catch {
+                  return false;
+                }
+              });
+              if (matches.length === 0) {
+                throw new StepFailureError(`no ${step.method} request observed matching ${targetPath}`);
+              }
+              const latest = matches[matches.length - 1]!;
+              if (latest.status !== step.status) {
+                throw new StepFailureError(
+                  `API ${step.method} ${targetPath} returned HTTP ${latest.status}, expected ${step.status}`,
+                );
+              }
+              if (step.bodyContains !== undefined) {
+                const bodyRes = await cdp.send<{ body?: string; base64Encoded?: boolean }>(
+                  'Network.getResponseBody',
+                  { requestId: latest.requestId },
+                );
+                const bodyText = bodyRes.base64Encoded && bodyRes.body
+                  ? Buffer.from(bodyRes.body, 'base64').toString('utf8')
+                  : String(bodyRes.body ?? '');
+                if (!bodyText.includes(step.bodyContains)) {
+                  throw new StepFailureError(
+                    `API ${step.method} ${targetPath} body did not contain "${step.bodyContains}"`,
+                  );
+                }
+              }
               break;
             }
           }
@@ -705,6 +1031,32 @@ export async function runSpec(spec: QaSpec, opts: CliOptions, callbacks: RunCall
             durationMs: Date.now() - stepStart,
             error: errorMsg,
           });
+          // Capture exact screen state and text excerpt immediately at failure time
+          if ((status === 'FAIL' || status === 'BLOCKED') && !browser.cdp.isClosed()) {
+            try {
+              const excerpt = await evalJs<string>(
+                browser,
+                `() => (document.body && document.body.innerText ? document.body.innerText.slice(0, 400) : '')`,
+              );
+              if (excerpt) failureTextExcerpt = redactor.redactText(excerpt);
+            } catch {
+              /* best effort */
+            }
+            try {
+              const fShot = await cdp.send<{ data?: string }>(
+                'Page.captureScreenshot',
+                { format: 'png' },
+                { timeoutMs: 5000 },
+              );
+              if (fShot.data) {
+                fs.mkdirSync(opts.outDir, { recursive: true });
+                failureScreenshotFile = `${flowId}-${vp}-attempt${attemptNum}-failure.png`;
+                fs.writeFileSync(path.join(opts.outDir, failureScreenshotFile), fShot.data, 'base64');
+              }
+            } catch {
+              /* best effort */
+            }
+          }
           break;
         }
       }
@@ -786,16 +1138,18 @@ export async function runSpec(spec: QaSpec, opts: CliOptions, callbacks: RunCall
           // Best-effort heuristic check
         }
 
-        try {
-          const shot = await cdp.send<{ data?: string }>('Page.captureScreenshot', { format: 'png' }, { timeoutMs: 8000 });
-          if (shot.data) {
-            fs.mkdirSync(opts.outDir, { recursive: true });
-            screenshotFile = `${flowId}-${vp}-attempt${attemptNum}.png`;
-            fs.writeFileSync(path.join(opts.outDir, screenshotFile), shot.data, 'base64');
-          }
-        } catch (err) {
-          if (err instanceof CdpClosedError || err instanceof SettleTimeoutError) {
-            // Preserve original flow outcome if browser died right at screenshot time
+        if (!failureScreenshotFile) {
+          try {
+            const shot = await cdp.send<{ data?: string }>('Page.captureScreenshot', { format: 'png' }, { timeoutMs: 8000 });
+            if (shot.data) {
+              fs.mkdirSync(opts.outDir, { recursive: true });
+              screenshotFile = `${flowId}-${vp}-attempt${attemptNum}.png`;
+              fs.writeFileSync(path.join(opts.outDir, screenshotFile), shot.data, 'base64');
+            }
+          } catch (err) {
+            if (err instanceof CdpClosedError || err instanceof SettleTimeoutError) {
+              // Preserve original flow outcome if browser died right at screenshot time
+            }
           }
         }
       }
@@ -827,6 +1181,8 @@ export async function runSpec(spec: QaSpec, opts: CliOptions, callbacks: RunCall
     if (failedStep !== undefined) result.failedStep = failedStep;
     if (errorMsg !== undefined) result.error = errorMsg;
     if (screenshotFile !== undefined) result.screenshot = screenshotFile;
+    if (failureScreenshotFile !== undefined) result.failureScreenshot = failureScreenshotFile;
+    if (failureTextExcerpt !== undefined) result.failureTextExcerpt = failureTextExcerpt;
     return result;
   };
 
@@ -865,17 +1221,30 @@ export async function runSpec(spec: QaSpec, opts: CliOptions, callbacks: RunCall
           }
         }
 
-        // Preserve evidence from ALL attempts (Bug #8 & Bug #10)!
-        const artifacts: ArtifactRecord[] = attempts
-          .filter((a): a is AttemptResult & { screenshot: string } => Boolean(a.screenshot))
-          .map((a) => ({
-            id: `${flowId}-${vp}-attempt${a.attempt}`,
-            kind: 'screenshot',
-            flow: flow.name,
-            viewport: vp,
-            attempt: a.attempt,
-            file: a.screenshot,
-          }));
+        // Preserve evidence from ALL attempts (Bug #8 & Bug #10), including failure-time screenshots!
+        const artifacts: ArtifactRecord[] = [];
+        for (const a of attempts) {
+          if (a.failureScreenshot) {
+            artifacts.push({
+              id: `${flowId}-${vp}-attempt${a.attempt}-failure`,
+              kind: 'failure-screenshot',
+              flow: flow.name,
+              viewport: vp,
+              attempt: a.attempt,
+              file: a.failureScreenshot,
+            });
+          }
+          if (a.screenshot) {
+            artifacts.push({
+              id: `${flowId}-${vp}-attempt${a.attempt}`,
+              kind: 'screenshot',
+              flow: flow.name,
+              viewport: vp,
+              attempt: a.attempt,
+              file: a.screenshot,
+            });
+          }
+        }
 
         const allIssues = attempts.flatMap((a) => a.issues);
         const primaryFailure =
@@ -896,6 +1265,9 @@ export async function runSpec(spec: QaSpec, opts: CliOptions, callbacks: RunCall
         }
         if (primaryFailure.error !== undefined && finalStatus !== 'PASS') {
           flowResult.error = primaryFailure.error;
+        }
+        if (primaryFailure.failureTextExcerpt !== undefined && finalStatus !== 'PASS') {
+          flowResult.failureTextExcerpt = primaryFailure.failureTextExcerpt;
         }
 
         flowResults.push(flowResult);

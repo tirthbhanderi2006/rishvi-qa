@@ -3971,6 +3971,10 @@ function renderMarkdown(report) {
     if (flow.error) {
       lines.push(`- Failed at \`${flow.failedStep ?? "unknown"}\`: ${flow.error}`);
     }
+    if (flow.failureTextExcerpt) {
+      const compact = flow.failureTextExcerpt.replace(/\s+/g, " ").trim();
+      lines.push(`- Page text at failure: "${compact}"`);
+    }
     if (flow.attempts.length > 1) {
       lines.push(`- Attempts: ${flow.attempts.length} (${flow.attempts.map((a) => `#${a.attempt}:${a.status}`).join(", ")})`);
     }
@@ -3984,7 +3988,8 @@ function renderMarkdown(report) {
       }
     }
     for (const art of flow.artifacts) {
-      lines.push(`- Screenshot (attempt ${art.attempt}): ${art.file}`);
+      const label = art.kind === "failure-screenshot" ? "Failure screenshot" : "Screenshot";
+      lines.push(`- ${label} (attempt ${art.attempt}): ${art.file}`);
     }
     lines.push("");
   }
@@ -4796,7 +4801,29 @@ var ConfigError = class extends Error {
   }
 };
 var SUPPORTED_KEYS = /* @__PURE__ */ new Set(["Enter", "Tab", "Escape", "Backspace", "ArrowDown", "ArrowUp", "Space"]);
-var SUPPORTED_STEP_NAMES = /* @__PURE__ */ new Set(["goto", "click", "fill", "select", "press", "expectText", "expectUrl", "expectVisible"]);
+var SUPPORTED_STEP_NAMES = /* @__PURE__ */ new Set([
+  "goto",
+  "click",
+  "fill",
+  "select",
+  "check",
+  "uncheck",
+  "hover",
+  "scroll",
+  "upload",
+  "goBack",
+  "reload",
+  "press",
+  "expectText",
+  "expectNotText",
+  "expectUrl",
+  "expectVisible",
+  "expectHidden",
+  "expectDisabled",
+  "expectValue",
+  "expectCount",
+  "assertApi"
+]);
 var HTTP_METHODS = /* @__PURE__ */ new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 function parsePositiveInt(flag, raw) {
   if (raw === void 0 || !/^\d+$/.test(raw)) {
@@ -4812,6 +4839,7 @@ function parseCliArgs(argv) {
   let specPath;
   let outDir = "qa-report";
   const allowHosts = [];
+  let uploadDir;
   let session;
   let viewports = ["desktop", "mobile"];
   let stepTimeoutMs = 8e3;
@@ -4824,7 +4852,7 @@ function parseCliArgs(argv) {
     const token = argv[i];
     if (token === "--help" || token === "-h") {
       throw new ConfigError(
-        "Usage: qa.mjs <flows.json> [--out <dir>] [--allow <host>] [--session <name>] [--viewport desktop|mobile|both] [--timeout <ms>] [--settle-timeout <ms>] [--retries <n>] [--chrome <path>]"
+        "Usage: qa.mjs <flows.json> [--out <dir>] [--allow <host>] [--upload-dir <dir>] [--session <name>] [--viewport desktop|mobile|both] [--timeout <ms>] [--settle-timeout <ms>] [--retries <n>] [--chrome <path>] [--no-sandbox]"
       );
     }
     if (token.startsWith("--")) {
@@ -4846,6 +4874,9 @@ function parseCliArgs(argv) {
           allowHosts.push(val);
           break;
         }
+        case "--upload-dir":
+          uploadDir = path3.resolve(needValue());
+          break;
         case "--session":
           session = validateSessionName(needValue());
           break;
@@ -4901,6 +4932,7 @@ function parseCliArgs(argv) {
     retries,
     noSandbox
   };
+  if (uploadDir !== void 0) opts.uploadDir = uploadDir;
   if (session !== void 0) opts.session = session;
   if (chromePath !== void 0 && chromePath !== "") opts.chromePath = chromePath;
   return opts;
@@ -4936,12 +4968,104 @@ function validateStep(raw, flowLabel, index) {
       return { kind: "goto", target: asNonEmptyString(val, `${ctx}.goto`) };
     case "click":
       return { kind: "click", selector: asNonEmptyString(val, `${ctx}.click`) };
+    case "check":
+      return { kind: "check", selector: asNonEmptyString(val, `${ctx}.check`) };
+    case "uncheck":
+      return { kind: "uncheck", selector: asNonEmptyString(val, `${ctx}.uncheck`) };
+    case "hover":
+      return { kind: "hover", selector: asNonEmptyString(val, `${ctx}.hover`) };
+    case "scroll": {
+      if (typeof val === "string") {
+        return { kind: "scroll", selector: asNonEmptyString(val, `${ctx}.scroll`) };
+      }
+      if (val && typeof val === "object" && !Array.isArray(val)) {
+        const obj = val;
+        const x = obj.x === void 0 ? 0 : obj.x;
+        const y = obj.y === void 0 ? 0 : obj.y;
+        if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) {
+          throw new ConfigError(`${ctx}.scroll x and y must be finite numbers`);
+        }
+        return { kind: "scroll", x, y };
+      }
+      throw new ConfigError(`${ctx}.scroll must be a selector string or { x?, y? }`);
+    }
+    case "upload": {
+      if (!Array.isArray(val) || val.length !== 2) {
+        throw new ConfigError(`${ctx}.upload must be a [selector, filePath] tuple`);
+      }
+      return {
+        kind: "upload",
+        selector: asNonEmptyString(val[0], `${ctx}.upload[0]`),
+        filePath: asNonEmptyString(val[1], `${ctx}.upload[1]`)
+      };
+    }
+    case "goBack":
+      if (val !== true) throw new ConfigError(`${ctx}.goBack must be true`);
+      return { kind: "goBack" };
+    case "reload":
+      if (val !== true) throw new ConfigError(`${ctx}.reload must be true`);
+      return { kind: "reload" };
     case "expectText":
       return { kind: "expectText", text: asNonEmptyString(val, `${ctx}.expectText`) };
+    case "expectNotText":
+      return { kind: "expectNotText", text: asNonEmptyString(val, `${ctx}.expectNotText`) };
     case "expectUrl":
       return { kind: "expectUrl", expected: asNonEmptyString(val, `${ctx}.expectUrl`) };
     case "expectVisible":
       return { kind: "expectVisible", selector: asNonEmptyString(val, `${ctx}.expectVisible`) };
+    case "expectHidden":
+      return { kind: "expectHidden", selector: asNonEmptyString(val, `${ctx}.expectHidden`) };
+    case "expectDisabled":
+      return { kind: "expectDisabled", selector: asNonEmptyString(val, `${ctx}.expectDisabled`) };
+    case "expectValue": {
+      if (!Array.isArray(val) || val.length !== 2) {
+        throw new ConfigError(`${ctx}.expectValue must be a [selector, expected] tuple`);
+      }
+      const selector = asNonEmptyString(val[0], `${ctx}.expectValue[0]`);
+      const rawValue = val[1];
+      if (typeof rawValue !== "string") {
+        throw new ConfigError(`${ctx}.expectValue[1] must be a string`);
+      }
+      if (rawValue.startsWith("$ENV:")) {
+        const envName = rawValue.slice(5);
+        if (!envName || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(envName)) {
+          throw new ConfigError(`${ctx}.expectValue[1]: invalid env variable reference "${rawValue}"`);
+        }
+        return { kind: "expectValue", selector, value: rawValue, envName };
+      }
+      return { kind: "expectValue", selector, value: rawValue };
+    }
+    case "expectCount": {
+      if (!Array.isArray(val) || val.length !== 2) {
+        throw new ConfigError(`${ctx}.expectCount must be a [selector, count] tuple`);
+      }
+      const selector = asNonEmptyString(val[0], `${ctx}.expectCount[0]`);
+      const count = val[1];
+      if (typeof count !== "number" || !Number.isInteger(count) || count < 0) {
+        throw new ConfigError(`${ctx}.expectCount[1] must be a non-negative integer`);
+      }
+      return { kind: "expectCount", selector, count };
+    }
+    case "assertApi": {
+      if (!val || typeof val !== "object" || Array.isArray(val)) {
+        throw new ConfigError(`${ctx}.assertApi must be an object`);
+      }
+      const obj = val;
+      const method = asNonEmptyString(obj.method, `${ctx}.assertApi.method`).toUpperCase();
+      if (!HTTP_METHODS.has(method)) {
+        throw new ConfigError(`${ctx}.assertApi.method: unsupported HTTP method "${method}"`);
+      }
+      const url = asNonEmptyString(obj.url, `${ctx}.assertApi.url`);
+      const status = obj.status;
+      if (typeof status !== "number" || !Number.isInteger(status) || status < 100 || status > 599) {
+        throw new ConfigError(`${ctx}.assertApi.status must be a valid HTTP status integer (100-599)`);
+      }
+      const out = { kind: "assertApi", method, url, status };
+      if (obj.bodyContains !== void 0) {
+        out.bodyContains = asNonEmptyString(obj.bodyContains, `${ctx}.assertApi.bodyContains`);
+      }
+      return out;
+    }
     case "press": {
       const k = asNonEmptyString(val, `${ctx}.press`);
       if (!SUPPORTED_KEYS.has(k)) {
@@ -5061,9 +5185,9 @@ function validateSpec(raw) {
       throw new ConfigError(`${flowLabel}.steps must be a non-empty array`);
     }
     const steps = f.steps.map((s, si) => validateStep(s, flowLabel, si));
-    const hasExpect = steps.some((s) => s.kind.startsWith("expect"));
+    const hasExpect = steps.some((s) => s.kind.startsWith("expect") || s.kind === "assertApi");
     if (!hasExpect) {
-      throw new ConfigError(`${flowLabel} must contain at least one expect* step`);
+      throw new ConfigError(`${flowLabel} must contain at least one expect* or assertApi step`);
     }
     const flow = { name, critical, expectedResponses, steps };
     if (session !== void 0) flow.session = session;
@@ -5394,15 +5518,56 @@ function formatStepLabel(step) {
       return `fill ${step.selector}`;
     case "select":
       return `select ${step.selector} (${step.by})`;
+    case "check":
+      return `check ${step.selector}`;
+    case "uncheck":
+      return `uncheck ${step.selector}`;
+    case "hover":
+      return `hover ${step.selector}`;
+    case "scroll":
+      return step.selector ? `scroll ${step.selector}` : `scroll (${step.x ?? 0}, ${step.y ?? 0})`;
+    case "upload":
+      return `upload ${step.selector}`;
+    case "goBack":
+      return "goBack";
+    case "reload":
+      return "reload";
     case "press":
       return `press ${step.key}`;
     case "expectText":
       return `expectText "${step.text}"`;
+    case "expectNotText":
+      return `expectNotText "${step.text}"`;
     case "expectUrl":
       return `expectUrl ${step.expected}`;
     case "expectVisible":
       return `expectVisible ${step.selector}`;
+    case "expectHidden":
+      return `expectHidden ${step.selector}`;
+    case "expectDisabled":
+      return `expectDisabled ${step.selector}`;
+    case "expectValue":
+      return `expectValue ${step.selector}`;
+    case "expectCount":
+      return `expectCount ${step.selector} == ${step.count}`;
+    case "assertApi":
+      return `assertApi ${step.method} ${step.url} == ${step.status}`;
   }
+}
+function resolveUploadPath(rawFilePath, opts, cwd) {
+  const allowedRoot = fs5.existsSync(opts.uploadDir ?? path5.join(cwd, "qa")) ? fs5.realpathSync(opts.uploadDir ?? path5.join(cwd, "qa")) : path5.resolve(opts.uploadDir ?? path5.join(cwd, "qa"));
+  const candidate = path5.isAbsolute(rawFilePath) ? path5.resolve(rawFilePath) : path5.resolve(cwd, rawFilePath);
+  if (!fs5.existsSync(candidate) || !fs5.statSync(candidate).isFile()) {
+    throw new StepFailureError(`upload file not found: ${rawFilePath}`);
+  }
+  const realCandidate = fs5.realpathSync(candidate);
+  const rel = path5.relative(allowedRoot, realCandidate);
+  if (rel.startsWith("..") || path5.isAbsolute(rel)) {
+    throw new PolicyBlockedError(
+      `upload file is outside allowed directory (${allowedRoot}); pass --upload-dir to allow another folder`
+    );
+  }
+  return realCandidate;
 }
 var sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
 async function runSpec(spec, opts, callbacks = {}) {
@@ -5411,7 +5576,7 @@ async function runSpec(spec, opts, callbacks = {}) {
   const redactor = new Redactor();
   for (const flow of spec.flows) {
     for (const step of flow.steps) {
-      if (step.kind === "fill" && step.envName) {
+      if ((step.kind === "fill" || step.kind === "expectValue") && step.envName) {
         redactor.registerSecret(process.env[step.envName]);
       }
     }
@@ -5490,10 +5655,13 @@ async function runSpec(spec, opts, callbacks = {}) {
     const steps = [];
     const issues = [];
     const reqMeta = /* @__PURE__ */ new Map();
+    const observedResponses = [];
     const visitedOrigins = /* @__PURE__ */ new Set();
     const settleTracker = new SettleTracker();
     let blockedNavReason;
     let screenshotFile;
+    let failureScreenshotFile;
+    let failureTextExcerpt;
     let status = "PASS";
     let failedStep;
     let errorMsg;
@@ -5620,6 +5788,10 @@ async function runSpec(spec, opts, callbacks = {}) {
         const type = String(params.type ?? reqMeta.get(requestId)?.type ?? "Other");
         const method = reqMeta.get(requestId)?.method ?? "GET";
         settleTracker.onResponseHeaders(requestId, resp.mimeType);
+        if (type === "XHR" || type === "Fetch") {
+          observedResponses.push({ requestId, method: method.toUpperCase(), url, status: respStatus, type });
+          if (observedResponses.length > 500) observedResponses.shift();
+        }
         if (respStatus >= 400) {
           const classified = classifyHttpIssue({
             method,
@@ -5894,6 +6066,139 @@ async function runSpec(spec, opts, callbacks = {}) {
               await waitForAppSettle();
               break;
             }
+            case "check":
+            case "uncheck": {
+              const wantChecked = step.kind === "check";
+              const at = await findUsableTarget(step.selector);
+              const isChecked = await evalJs(
+                browser,
+                `(sel) => {
+                  const el = document.querySelector(sel);
+                  if (!el) return false;
+                  if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
+                    return el.checked;
+                  }
+                  const aria = el.getAttribute('aria-checked');
+                  if (aria !== null) return aria === 'true';
+                  throw new Error('element is not a checkbox, radio, or aria-checked control: ' + sel);
+                }`,
+                step.selector
+              );
+              if (isChecked !== wantChecked) {
+                const mouse = { x: at.x, y: at.y, button: "left", clickCount: 1 };
+                await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...mouse });
+                await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...mouse });
+                await sleep2(60);
+              }
+              const actualChecked = await evalJs(
+                browser,
+                `(sel) => {
+                  const el = document.querySelector(sel);
+                  if (!el) return false;
+                  if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
+                    return el.checked;
+                  }
+                  return el.getAttribute('aria-checked') === 'true';
+                }`,
+                step.selector
+              );
+              if (actualChecked !== wantChecked) {
+                throw new StepFailureError(
+                  `${step.kind} failed on ${step.selector}: expected checked=${wantChecked}, got ${actualChecked}`
+                );
+              }
+              await waitForAppSettle();
+              break;
+            }
+            case "hover": {
+              const at = await findUsableTarget(step.selector);
+              await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
+              await sleep2(100);
+              await waitForAppSettle();
+              break;
+            }
+            case "scroll": {
+              if (step.selector) {
+                const found = await evalJs(
+                  browser,
+                  `(sel) => {
+                    const el = document.querySelector(sel);
+                    if (!el) return false;
+                    el.scrollIntoView({ block: 'center', inline: 'center' });
+                    return true;
+                  }`,
+                  step.selector
+                );
+                if (!found) throw new StepFailureError(`scroll target not found: ${step.selector}`);
+              } else {
+                await evalJs(
+                  browser,
+                  `(dx, dy) => { window.scrollBy(dx, dy); }`,
+                  step.x ?? 0,
+                  step.y ?? 0
+                );
+              }
+              await sleep2(60);
+              await waitForAppSettle();
+              break;
+            }
+            case "upload": {
+              const resolvedFile = resolveUploadPath(step.filePath, opts, cwd);
+              const doc = await cdp.send("DOM.getDocument", { depth: 1 });
+              const rootNodeId = doc.root?.nodeId;
+              if (!rootNodeId) throw new StepFailureError("failed to read DOM document root for upload");
+              const qRes = await cdp.send("DOM.querySelector", {
+                nodeId: rootNodeId,
+                selector: step.selector
+              });
+              if (!qRes.nodeId) throw new StepFailureError(`file input not found: ${step.selector}`);
+              const isFileInput = await evalJs(
+                browser,
+                `(sel) => {
+                  const el = document.querySelector(sel);
+                  return Boolean(el instanceof HTMLInputElement && el.type === 'file');
+                }`,
+                step.selector
+              );
+              if (!isFileInput) throw new StepFailureError(`element is not <input type="file">: ${step.selector}`);
+              await cdp.send("DOM.setFileInputFiles", { nodeId: qRes.nodeId, files: [resolvedFile] });
+              const count = await evalJs(
+                browser,
+                `(sel) => {
+                  const el = document.querySelector(sel);
+                  if (!el) return 0;
+                  el.dispatchEvent(new Event('change', { bubbles: true }));
+                  return el.files ? el.files.length : 0;
+                }`,
+                step.selector
+              );
+              if (count < 1) throw new StepFailureError(`upload did not attach file to ${step.selector}`);
+              await waitForAppSettle();
+              break;
+            }
+            case "goBack": {
+              const hist = await cdp.send(
+                "Page.getNavigationHistory"
+              );
+              const idx = hist.currentIndex ?? 0;
+              const prev = hist.entries?.[idx - 1];
+              if (!prev) throw new StepFailureError("cannot goBack: no previous history entry");
+              const decision = policy.checkUrl(prev.url);
+              if (!decision.allowed) throw new PolicyBlockedError(decision.reason ?? "history URL blocked");
+              await cdp.send("Page.navigateToHistoryEntry", { entryId: prev.id });
+              await sleep2(60);
+              if (blockedNavReason) throw new PolicyBlockedError(blockedNavReason);
+              await waitForAppSettle();
+              break;
+            }
+            case "reload": {
+              settleTracker.reset();
+              await cdp.send("Page.reload", { ignoreCache: false });
+              await sleep2(60);
+              if (blockedNavReason) throw new PolicyBlockedError(blockedNavReason);
+              await waitForAppSettle();
+              break;
+            }
             case "expectText": {
               await waitForAppSettle();
               await waitUntil(
@@ -5902,6 +6207,20 @@ async function runSpec(spec, opts, callbacks = {}) {
                 () => evalJs(
                   browser,
                   `(t) => Boolean(document.body && document.body.innerText.includes(t))`,
+                  step.text
+                ),
+                opts.stepTimeoutMs
+              );
+              break;
+            }
+            case "expectNotText": {
+              await waitForAppSettle();
+              await waitUntil(
+                browser,
+                `absence of text "${step.text}"`,
+                () => evalJs(
+                  browser,
+                  `(t) => Boolean(!document.body || !document.body.innerText.includes(t))`,
                   step.text
                 ),
                 opts.stepTimeoutMs
@@ -5924,6 +6243,126 @@ async function runSpec(spec, opts, callbacks = {}) {
             case "expectVisible": {
               await waitForAppSettle();
               await findUsableTarget(step.selector);
+              break;
+            }
+            case "expectHidden": {
+              await waitForAppSettle();
+              await waitUntil(
+                browser,
+                `hidden ${step.selector}`,
+                () => evalJs(
+                  browser,
+                  `(sel) => {
+                      const el = document.querySelector(sel);
+                      if (!el) return true;
+                      const style = window.getComputedStyle(el);
+                      if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return true;
+                      const r = el.getBoundingClientRect();
+                      return r.width === 0 || r.height === 0;
+                    }`,
+                  step.selector
+                ),
+                opts.stepTimeoutMs
+              );
+              break;
+            }
+            case "expectDisabled": {
+              await waitForAppSettle();
+              await waitUntil(
+                browser,
+                `disabled ${step.selector}`,
+                () => evalJs(
+                  browser,
+                  `(sel) => {
+                      const el = document.querySelector(sel);
+                      if (!el) return false;
+                      return Boolean(el.disabled || el.getAttribute('aria-disabled') === 'true' || (el.matches && el.matches(':disabled')));
+                    }`,
+                  step.selector
+                ),
+                opts.stepTimeoutMs
+              );
+              break;
+            }
+            case "expectValue": {
+              const expected = step.envName ? process.env[step.envName] : step.value;
+              if (expected === void 0) {
+                throw new StepFailureError(`missing environment variable: $ENV:${step.envName}`);
+              }
+              await waitForAppSettle();
+              await waitUntil(
+                browser,
+                `value on ${step.selector}`,
+                async () => {
+                  const actual = await evalJs(
+                    browser,
+                    `(sel) => {
+                      const el = document.querySelector(sel);
+                      return el && 'value' in el ? String(el.value ?? '') : null;
+                    }`,
+                    step.selector
+                  );
+                  return actual === expected;
+                },
+                opts.stepTimeoutMs
+              );
+              break;
+            }
+            case "expectCount": {
+              await waitForAppSettle();
+              await waitUntil(
+                browser,
+                `count ${step.count} for ${step.selector}`,
+                async () => {
+                  const n = await evalJs(
+                    browser,
+                    `(sel) => document.querySelectorAll(sel).length`,
+                    step.selector
+                  );
+                  return n === step.count;
+                },
+                opts.stepTimeoutMs
+              );
+              break;
+            }
+            case "assertApi": {
+              await waitForAppSettle();
+              const targetPath = (() => {
+                try {
+                  return step.url.startsWith("/") ? new URL(step.url, spec.baseUrl).pathname : new URL(step.url).pathname;
+                } catch {
+                  return step.url;
+                }
+              })();
+              const matches = observedResponses.filter((r) => {
+                if (r.method !== step.method) return false;
+                try {
+                  return new URL(r.url).pathname === targetPath;
+                } catch {
+                  return false;
+                }
+              });
+              if (matches.length === 0) {
+                throw new StepFailureError(`no ${step.method} request observed matching ${targetPath}`);
+              }
+              const latest = matches[matches.length - 1];
+              if (latest.status !== step.status) {
+                throw new StepFailureError(
+                  `API ${step.method} ${targetPath} returned HTTP ${latest.status}, expected ${step.status}`
+                );
+              }
+              if (step.bodyContains !== void 0) {
+                const bodyRes = await cdp.send(
+                  "Network.getResponseBody",
+                  { requestId: latest.requestId }
+                );
+                const bodyText = bodyRes.base64Encoded && bodyRes.body ? Buffer.from(bodyRes.body, "base64").toString("utf8") : String(bodyRes.body ?? "");
+                if (!bodyText.includes(step.bodyContains)) {
+                  throw new StepFailureError(
+                    `API ${step.method} ${targetPath} body did not contain "${step.bodyContains}"`
+                  );
+                }
+              }
               break;
             }
           }
@@ -5955,6 +6394,29 @@ async function runSpec(spec, opts, callbacks = {}) {
             durationMs: Date.now() - stepStart,
             error: errorMsg
           });
+          if ((status === "FAIL" || status === "BLOCKED") && !browser.cdp.isClosed()) {
+            try {
+              const excerpt = await evalJs(
+                browser,
+                `() => (document.body && document.body.innerText ? document.body.innerText.slice(0, 400) : '')`
+              );
+              if (excerpt) failureTextExcerpt = redactor.redactText(excerpt);
+            } catch {
+            }
+            try {
+              const fShot = await cdp.send(
+                "Page.captureScreenshot",
+                { format: "png" },
+                { timeoutMs: 5e3 }
+              );
+              if (fShot.data) {
+                fs5.mkdirSync(opts.outDir, { recursive: true });
+                failureScreenshotFile = `${flowId}-${vp}-attempt${attemptNum}-failure.png`;
+                fs5.writeFileSync(path5.join(opts.outDir, failureScreenshotFile), fShot.data, "base64");
+              }
+            } catch {
+            }
+          }
           break;
         }
       }
@@ -6023,15 +6485,17 @@ async function runSpec(spec, opts, callbacks = {}) {
           }
         } catch {
         }
-        try {
-          const shot = await cdp.send("Page.captureScreenshot", { format: "png" }, { timeoutMs: 8e3 });
-          if (shot.data) {
-            fs5.mkdirSync(opts.outDir, { recursive: true });
-            screenshotFile = `${flowId}-${vp}-attempt${attemptNum}.png`;
-            fs5.writeFileSync(path5.join(opts.outDir, screenshotFile), shot.data, "base64");
-          }
-        } catch (err) {
-          if (err instanceof CdpClosedError || err instanceof SettleTimeoutError) {
+        if (!failureScreenshotFile) {
+          try {
+            const shot = await cdp.send("Page.captureScreenshot", { format: "png" }, { timeoutMs: 8e3 });
+            if (shot.data) {
+              fs5.mkdirSync(opts.outDir, { recursive: true });
+              screenshotFile = `${flowId}-${vp}-attempt${attemptNum}.png`;
+              fs5.writeFileSync(path5.join(opts.outDir, screenshotFile), shot.data, "base64");
+            }
+          } catch (err) {
+            if (err instanceof CdpClosedError || err instanceof SettleTimeoutError) {
+            }
           }
         }
       }
@@ -6062,6 +6526,8 @@ async function runSpec(spec, opts, callbacks = {}) {
     if (failedStep !== void 0) result.failedStep = failedStep;
     if (errorMsg !== void 0) result.error = errorMsg;
     if (screenshotFile !== void 0) result.screenshot = screenshotFile;
+    if (failureScreenshotFile !== void 0) result.failureScreenshot = failureScreenshotFile;
+    if (failureTextExcerpt !== void 0) result.failureTextExcerpt = failureTextExcerpt;
     return result;
   };
   try {
@@ -6095,14 +6561,29 @@ async function runSpec(spec, opts, callbacks = {}) {
             if (retryAttempt.status !== "FAIL") break;
           }
         }
-        const artifacts = attempts.filter((a) => Boolean(a.screenshot)).map((a) => ({
-          id: `${flowId}-${vp}-attempt${a.attempt}`,
-          kind: "screenshot",
-          flow: flow.name,
-          viewport: vp,
-          attempt: a.attempt,
-          file: a.screenshot
-        }));
+        const artifacts = [];
+        for (const a of attempts) {
+          if (a.failureScreenshot) {
+            artifacts.push({
+              id: `${flowId}-${vp}-attempt${a.attempt}-failure`,
+              kind: "failure-screenshot",
+              flow: flow.name,
+              viewport: vp,
+              attempt: a.attempt,
+              file: a.failureScreenshot
+            });
+          }
+          if (a.screenshot) {
+            artifacts.push({
+              id: `${flowId}-${vp}-attempt${a.attempt}`,
+              kind: "screenshot",
+              flow: flow.name,
+              viewport: vp,
+              attempt: a.attempt,
+              file: a.screenshot
+            });
+          }
+        }
         const allIssues = attempts.flatMap((a) => a.issues);
         const primaryFailure = attempts.find((a) => a.status !== "PASS") ?? attempts[attempts.length - 1];
         const flowResult = {
@@ -6120,6 +6601,9 @@ async function runSpec(spec, opts, callbacks = {}) {
         }
         if (primaryFailure.error !== void 0 && finalStatus !== "PASS") {
           flowResult.error = primaryFailure.error;
+        }
+        if (primaryFailure.failureTextExcerpt !== void 0 && finalStatus !== "PASS") {
+          flowResult.failureTextExcerpt = primaryFailure.failureTextExcerpt;
         }
         flowResults.push(flowResult);
       }

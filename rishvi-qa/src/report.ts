@@ -36,7 +36,7 @@ export interface StepTrace {
 
 export interface ArtifactRecord {
   id: string;
-  kind: 'screenshot';
+  kind: 'screenshot' | 'failure-screenshot';
   flow: string;
   viewport: ViewportName;
   attempt: number;
@@ -52,6 +52,8 @@ export interface AttemptResult {
   steps: StepTrace[];
   issues: IssueRecord[];
   screenshot?: string;
+  failureScreenshot?: string;
+  failureTextExcerpt?: string;
 }
 
 export interface FlowResult {
@@ -62,6 +64,7 @@ export interface FlowResult {
   status: FlowStatus;
   failedStep?: string;
   error?: string;
+  failureTextExcerpt?: string;
   attempts: AttemptResult[];
   issues: IssueRecord[];
   artifacts: ArtifactRecord[];
@@ -244,6 +247,10 @@ export function renderMarkdown(report: QaReport): string {
     if (flow.error) {
       lines.push(`- Failed at \`${flow.failedStep ?? 'unknown'}\`: ${flow.error}`);
     }
+    if (flow.failureTextExcerpt) {
+      const compact = flow.failureTextExcerpt.replace(/\s+/g, ' ').trim();
+      lines.push(`- Page text at failure: "${compact}"`);
+    }
     if (flow.attempts.length > 1) {
       lines.push(`- Attempts: ${flow.attempts.length} (${flow.attempts.map((a) => `#${a.attempt}:${a.status}`).join(', ')})`);
     }
@@ -257,7 +264,8 @@ export function renderMarkdown(report: QaReport): string {
       }
     }
     for (const art of flow.artifacts) {
-      lines.push(`- Screenshot (attempt ${art.attempt}): ${art.file}`);
+      const label = art.kind === 'failure-screenshot' ? 'Failure screenshot' : 'Screenshot';
+      lines.push(`- ${label} (attempt ${art.attempt}): ${art.file}`);
     }
     lines.push('');
   }

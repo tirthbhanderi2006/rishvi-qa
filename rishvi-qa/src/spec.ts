@@ -20,10 +20,23 @@ export type FlowStep =
   | { kind: 'click'; selector: string }
   | { kind: 'fill'; selector: string; value: string; envName?: string }
   | { kind: 'select'; selector: string; by: 'value' | 'label'; value: string }
+  | { kind: 'check'; selector: string }
+  | { kind: 'uncheck'; selector: string }
+  | { kind: 'hover'; selector: string }
+  | { kind: 'scroll'; selector?: string; x?: number; y?: number }
+  | { kind: 'upload'; selector: string; filePath: string }
+  | { kind: 'goBack' }
+  | { kind: 'reload' }
   | { kind: 'press'; key: 'Enter' | 'Tab' | 'Escape' | 'Backspace' | 'ArrowDown' | 'ArrowUp' | 'Space' }
   | { kind: 'expectText'; text: string }
+  | { kind: 'expectNotText'; text: string }
   | { kind: 'expectUrl'; expected: string }
-  | { kind: 'expectVisible'; selector: string };
+  | { kind: 'expectVisible'; selector: string }
+  | { kind: 'expectHidden'; selector: string }
+  | { kind: 'expectDisabled'; selector: string }
+  | { kind: 'expectValue'; selector: string; value: string; envName?: string }
+  | { kind: 'expectCount'; selector: string; count: number }
+  | { kind: 'assertApi'; method: string; url: string; status: number; bodyContains?: string };
 
 export interface FlowSpec {
   name: string;
@@ -46,6 +59,7 @@ export interface CliOptions {
   specPath: string;
   outDir: string;
   allowHosts: string[];
+  uploadDir?: string;
   session?: string;
   viewports: ViewportName[];
   stepTimeoutMs: number;
@@ -57,7 +71,29 @@ export interface CliOptions {
 }
 
 const SUPPORTED_KEYS = new Set(['Enter', 'Tab', 'Escape', 'Backspace', 'ArrowDown', 'ArrowUp', 'Space']);
-const SUPPORTED_STEP_NAMES = new Set(['goto', 'click', 'fill', 'select', 'press', 'expectText', 'expectUrl', 'expectVisible']);
+const SUPPORTED_STEP_NAMES = new Set([
+  'goto',
+  'click',
+  'fill',
+  'select',
+  'check',
+  'uncheck',
+  'hover',
+  'scroll',
+  'upload',
+  'goBack',
+  'reload',
+  'press',
+  'expectText',
+  'expectNotText',
+  'expectUrl',
+  'expectVisible',
+  'expectHidden',
+  'expectDisabled',
+  'expectValue',
+  'expectCount',
+  'assertApi',
+]);
 const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
 
 function parsePositiveInt(flag: string, raw: string | undefined): number {
@@ -75,6 +111,7 @@ export function parseCliArgs(argv: string[]): CliOptions {
   let specPath: string | undefined;
   let outDir = 'qa-report';
   const allowHosts: string[] = [];
+  let uploadDir: string | undefined;
   let session: string | undefined;
   let viewports: ViewportName[] = ['desktop', 'mobile'];
   let stepTimeoutMs = 8000;
@@ -88,7 +125,7 @@ export function parseCliArgs(argv: string[]): CliOptions {
     const token = argv[i]!;
     if (token === '--help' || token === '-h') {
       throw new ConfigError(
-        'Usage: qa.mjs <flows.json> [--out <dir>] [--allow <host>] [--session <name>] [--viewport desktop|mobile|both] [--timeout <ms>] [--settle-timeout <ms>] [--retries <n>] [--chrome <path>]',
+        'Usage: qa.mjs <flows.json> [--out <dir>] [--allow <host>] [--upload-dir <dir>] [--session <name>] [--viewport desktop|mobile|both] [--timeout <ms>] [--settle-timeout <ms>] [--retries <n>] [--chrome <path>] [--no-sandbox]',
       );
     }
     if (token.startsWith('--')) {
@@ -110,6 +147,9 @@ export function parseCliArgs(argv: string[]): CliOptions {
           allowHosts.push(val);
           break;
         }
+        case '--upload-dir':
+          uploadDir = path.resolve(needValue());
+          break;
         case '--session':
           session = validateSessionName(needValue());
           break;
@@ -167,6 +207,7 @@ export function parseCliArgs(argv: string[]): CliOptions {
     retries,
     noSandbox,
   };
+  if (uploadDir !== undefined) opts.uploadDir = uploadDir;
   if (session !== undefined) opts.session = session;
   if (chromePath !== undefined && chromePath !== '') opts.chromePath = chromePath;
   return opts;
@@ -206,12 +247,104 @@ function validateStep(raw: unknown, flowLabel: string, index: number): FlowStep 
       return { kind: 'goto', target: asNonEmptyString(val, `${ctx}.goto`) };
     case 'click':
       return { kind: 'click', selector: asNonEmptyString(val, `${ctx}.click`) };
+    case 'check':
+      return { kind: 'check', selector: asNonEmptyString(val, `${ctx}.check`) };
+    case 'uncheck':
+      return { kind: 'uncheck', selector: asNonEmptyString(val, `${ctx}.uncheck`) };
+    case 'hover':
+      return { kind: 'hover', selector: asNonEmptyString(val, `${ctx}.hover`) };
+    case 'scroll': {
+      if (typeof val === 'string') {
+        return { kind: 'scroll', selector: asNonEmptyString(val, `${ctx}.scroll`) };
+      }
+      if (val && typeof val === 'object' && !Array.isArray(val)) {
+        const obj = val as Record<string, unknown>;
+        const x = obj.x === undefined ? 0 : obj.x;
+        const y = obj.y === undefined ? 0 : obj.y;
+        if (typeof x !== 'number' || !Number.isFinite(x) || typeof y !== 'number' || !Number.isFinite(y)) {
+          throw new ConfigError(`${ctx}.scroll x and y must be finite numbers`);
+        }
+        return { kind: 'scroll', x, y };
+      }
+      throw new ConfigError(`${ctx}.scroll must be a selector string or { x?, y? }`);
+    }
+    case 'upload': {
+      if (!Array.isArray(val) || val.length !== 2) {
+        throw new ConfigError(`${ctx}.upload must be a [selector, filePath] tuple`);
+      }
+      return {
+        kind: 'upload',
+        selector: asNonEmptyString(val[0], `${ctx}.upload[0]`),
+        filePath: asNonEmptyString(val[1], `${ctx}.upload[1]`),
+      };
+    }
+    case 'goBack':
+      if (val !== true) throw new ConfigError(`${ctx}.goBack must be true`);
+      return { kind: 'goBack' };
+    case 'reload':
+      if (val !== true) throw new ConfigError(`${ctx}.reload must be true`);
+      return { kind: 'reload' };
     case 'expectText':
       return { kind: 'expectText', text: asNonEmptyString(val, `${ctx}.expectText`) };
+    case 'expectNotText':
+      return { kind: 'expectNotText', text: asNonEmptyString(val, `${ctx}.expectNotText`) };
     case 'expectUrl':
       return { kind: 'expectUrl', expected: asNonEmptyString(val, `${ctx}.expectUrl`) };
     case 'expectVisible':
       return { kind: 'expectVisible', selector: asNonEmptyString(val, `${ctx}.expectVisible`) };
+    case 'expectHidden':
+      return { kind: 'expectHidden', selector: asNonEmptyString(val, `${ctx}.expectHidden`) };
+    case 'expectDisabled':
+      return { kind: 'expectDisabled', selector: asNonEmptyString(val, `${ctx}.expectDisabled`) };
+    case 'expectValue': {
+      if (!Array.isArray(val) || val.length !== 2) {
+        throw new ConfigError(`${ctx}.expectValue must be a [selector, expected] tuple`);
+      }
+      const selector = asNonEmptyString(val[0], `${ctx}.expectValue[0]`);
+      const rawValue = val[1];
+      if (typeof rawValue !== 'string') {
+        throw new ConfigError(`${ctx}.expectValue[1] must be a string`);
+      }
+      if (rawValue.startsWith('$ENV:')) {
+        const envName = rawValue.slice(5);
+        if (!envName || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(envName)) {
+          throw new ConfigError(`${ctx}.expectValue[1]: invalid env variable reference "${rawValue}"`);
+        }
+        return { kind: 'expectValue', selector, value: rawValue, envName };
+      }
+      return { kind: 'expectValue', selector, value: rawValue };
+    }
+    case 'expectCount': {
+      if (!Array.isArray(val) || val.length !== 2) {
+        throw new ConfigError(`${ctx}.expectCount must be a [selector, count] tuple`);
+      }
+      const selector = asNonEmptyString(val[0], `${ctx}.expectCount[0]`);
+      const count = val[1];
+      if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
+        throw new ConfigError(`${ctx}.expectCount[1] must be a non-negative integer`);
+      }
+      return { kind: 'expectCount', selector, count };
+    }
+    case 'assertApi': {
+      if (!val || typeof val !== 'object' || Array.isArray(val)) {
+        throw new ConfigError(`${ctx}.assertApi must be an object`);
+      }
+      const obj = val as Record<string, unknown>;
+      const method = asNonEmptyString(obj.method, `${ctx}.assertApi.method`).toUpperCase();
+      if (!HTTP_METHODS.has(method)) {
+        throw new ConfigError(`${ctx}.assertApi.method: unsupported HTTP method "${method}"`);
+      }
+      const url = asNonEmptyString(obj.url, `${ctx}.assertApi.url`);
+      const status = obj.status;
+      if (typeof status !== 'number' || !Number.isInteger(status) || status < 100 || status > 599) {
+        throw new ConfigError(`${ctx}.assertApi.status must be a valid HTTP status integer (100-599)`);
+      }
+      const out: FlowStep = { kind: 'assertApi', method, url, status };
+      if (obj.bodyContains !== undefined) {
+        out.bodyContains = asNonEmptyString(obj.bodyContains, `${ctx}.assertApi.bodyContains`);
+      }
+      return out;
+    }
     case 'press': {
       const k = asNonEmptyString(val, `${ctx}.press`);
       if (!SUPPORTED_KEYS.has(k)) {
@@ -341,9 +474,9 @@ export function validateSpec(raw: unknown): QaSpec {
     }
 
     const steps = f.steps.map((s, si) => validateStep(s, flowLabel, si));
-    const hasExpect = steps.some((s) => s.kind.startsWith('expect'));
+    const hasExpect = steps.some((s) => s.kind.startsWith('expect') || s.kind === 'assertApi');
     if (!hasExpect) {
-      throw new ConfigError(`${flowLabel} must contain at least one expect* step`);
+      throw new ConfigError(`${flowLabel} must contain at least one expect* or assertApi step`);
     }
 
     const flow: FlowSpec = { name, critical, expectedResponses, steps };
