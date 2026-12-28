@@ -89,3 +89,9 @@ On any step failure, `qa.mjs` captures a failure-time screenshot (`*-failure.png
 - `FAIL` (1): critical flow `FAIL`/`FLAKY`, any uncaught JS exception, or any HTTP 5xx.
 - `BLOCKED` (2): disallowed host/redirect, app unreachable, cancelled, or session lock contention.
 - `ERROR` (3): invalid config/spec, browser launch failure, or browser crash.
+
+### Platform subcommands (v0.3)
+- `qa.mjs discover --repo <path> [--diff <base..head>] [--out inventory.json]` — static Angular/.NET route, form, endpoint & git-diff discovery.
+- `qa.mjs plan --repo <path> --url <baseUrl> [--diff <base..head>] [--out qa/flows.json]` — risk-prioritized draft `flows.json` using historical learning boosts.
+- `qa.mjs engines --url <baseUrl> [--routes /,/login] [--engines a11y,responsive,performance,security,visual] [--approve-baselines]` — run specialized raw-CDP engines.
+- `qa.mjs run --url <baseUrl> [--repo <path>] [--flows qa/flows.json] [--engines ...] [--learn] [--out qa-report]` — orchestrated pipeline emitting `report.md`, `report.json`, `report.html`, `engines.json`, and `defects.json`.

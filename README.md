@@ -47,7 +47,27 @@ Outputs: `qa-report/report.md`, `qa-report/report.json`, and per-flow/attempt PN
 
 See [rishvi-qa/skills/ui-qa/SKILL.md](rishvi-qa/skills/ui-qa/SKILL.md) for the full `flows.json` format (including `check`/`uncheck`, `hover`, `scroll`, `upload`, `goBack`/`reload`, `expectNotText`, `expectValue`, `expectHidden`, `expectDisabled`, `expectCount`, `assertApi`, `expectedResponses`, native `<select>`, and saved sessions).
 
-For CI/CD, see [ci-templates/github-actions-ui-qa.yml](ci-templates/github-actions-ui-qa.yml).
+### Platform Subcommands (v0.3)
+
+Alongside `node rishvi-qa/skills/ui-qa/scripts/qa.mjs qa/flows.json`, the single bundle also exposes:
+
+```bash
+# Static Angular / .NET route, form, endpoint & git-diff discovery
+node rishvi-qa/skills/ui-qa/scripts/qa.mjs discover --repo . --diff origin/main..HEAD --out qa-report/inventory.json
+
+# Risk-prioritized test plan & draft flows.json (uses historical learning boosts)
+node rishvi-qa/skills/ui-qa/scripts/qa.mjs plan --repo . --url http://localhost:4200 --out qa/flows.json
+
+# Specialized raw-CDP engines: a11y, responsive, performance, security, visual
+node rishvi-qa/skills/ui-qa/scripts/qa.mjs engines --url http://localhost:4200 --routes /,/login --engines a11y,responsive,performance,security,visual --approve-baselines
+
+# Full orchestrated pipeline: discover/plan → execute → engines → defect verification → learning → JSON/MD/HTML report
+node rishvi-qa/skills/ui-qa/scripts/qa.mjs run --url http://localhost:4200 --repo . --engines a11y,responsive,performance,security,visual --learn --out qa-report
+```
+
+- **Schemas:** [schemas/project-contract.v1.json](schemas/project-contract.v1.json), [schemas/qa-report.v1.json](schemas/qa-report.v1.json), [schemas/defect.v1.json](schemas/defect.v1.json)
+- **CI/CD templates:** [ci-templates/github-actions-ui-qa.yml](ci-templates/github-actions-ui-qa.yml), [ci-templates/gitlab-ci-ui-qa.yml](ci-templates/gitlab-ci-ui-qa.yml), [ci-templates/azure-pipelines-ui-qa.yml](ci-templates/azure-pipelines-ui-qa.yml)
+- **Honest boundaries:** Learning (`.rishvi-qa/history.json`) only reprioritizes routes and surfaces regression deltas — it never weakens verdicts or deletes failures. Passive security checks, browser perf timings, and automated a11y rules do not replace penetration tests, load tests, or manual WCAG audits.
 
 ## Development Setup (from a fresh clone)
 
