@@ -45,7 +45,7 @@ describe('spec & CLI validation (Bugs #1, #2)', () => {
     }), ConfigError);
     assert.throws(() => validateSpec({
       baseUrl: 'http://127.0.0.1:3000',
-      flows: [{ name: 'Bad step', steps: [{ hover: 'a' }, { expectText: 'ok' }] }],
+      flows: [{ name: 'Bad step', steps: [{ dragAndDrop: 'a' }, { expectText: 'ok' }] }],
     }), ConfigError);
     assert.throws(() => validateSpec({
       baseUrl: 'http://127.0.0.1:3000',
@@ -106,5 +106,50 @@ describe('spec & CLI validation (Bugs #1, #2)', () => {
     assert.equal(spec.flows[0]?.critical, false);
     assert.equal(spec.flows[0]?.expectedResponses[0]?.method, 'POST');
     assert.equal(spec.flows[0]?.steps[2]?.kind, 'select');
+  });
+
+  it('validates extended real-app steps (check/uncheck, hover, scroll, upload, goBack, reload, expect*, assertApi)', () => {
+    const spec = validateSpec({
+      baseUrl: 'http://127.0.0.1:3000',
+      flows: [{
+        name: 'Extended steps',
+        steps: [
+          { goto: '/controls' },
+          { check: '#agree-terms' },
+          { uncheck: '#agree-terms' },
+          { hover: '#hover-target' },
+          { scroll: '#bottom-marker' },
+          { scroll: { y: 200 } },
+          { upload: ['#doc-upload', 'qa/sample.txt'] },
+          { goBack: true },
+          { reload: true },
+          { expectNotText: 'Forbidden' },
+          { expectHidden: '#secret-banner' },
+          { expectDisabled: '#locked-btn' },
+          { expectValue: ['#prefill-input', 'REF-2026'] },
+          { expectCount: ['.item-row', 3] },
+          { assertApi: { method: 'post', url: '/api/controls/save', status: 200, bodyContains: 'REF-2026' } },
+        ],
+      }],
+    });
+    assert.equal(spec.flows[0]?.steps.length, 15);
+    assert.equal(spec.flows[0]?.steps[14]?.kind, 'assertApi');
+    assert.equal(spec.flows[0]?.steps[14]?.method, 'POST');
+
+    // assertApi alone satisfies the assertion requirement
+    const apiOnly = validateSpec({
+      baseUrl: 'http://127.0.0.1:3000',
+      flows: [{ name: 'API assert only', steps: [{ goto: '/' }, { assertApi: { method: 'GET', url: '/api/health', status: 200 } }] }],
+    });
+    assert.equal(apiOnly.flows.length, 1);
+
+    // Invalid shapes rejected cleanly
+    assert.throws(() => validateSpec({ baseUrl: 'http://127.0.0.1:3000', flows: [{ name: 'Bad count', steps: [{ expectCount: ['.x', -1] }] }] }), ConfigError);
+    assert.throws(() => validateSpec({ baseUrl: 'http://127.0.0.1:3000', flows: [{ name: 'Bad reload', steps: [{ reload: 'yes' }, { expectText: 'ok' }] }] }), ConfigError);
+    assert.throws(() => validateSpec({ baseUrl: 'http://127.0.0.1:3000', flows: [{ name: 'Bad scroll', steps: [{ scroll: { y: '100' } }, { expectText: 'ok' }] }] }), ConfigError);
+    assert.throws(() => validateSpec({ baseUrl: 'http://127.0.0.1:3000', flows: [{ name: 'Bad api status', steps: [{ assertApi: { method: 'GET', url: '/api/x', status: 999 } }] }] }), ConfigError);
+
+    const opts = parseCliArgs(['qa/flows.json', '--upload-dir', '/tmp/uploads']);
+    assert.equal(opts.uploadDir, path.resolve('/tmp/uploads'));
   });
 });

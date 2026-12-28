@@ -435,4 +435,90 @@ describe('rishvi-qa real-browser integration suite', () => {
       fs.rmSync(copyDir, { recursive: true, force: true });
     }
   });
+
+  it('Extended steps: check, uncheck, hover, scroll, upload (allowed + blocked), goBack, reload, expect*, assertApi, and failure capture', async () => {
+    const uploadDir = path.join(tmp, 'uploads');
+    fs.mkdirSync(uploadDir, { recursive: true });
+    const sampleFile = path.join(uploadDir, 'receipt.txt');
+    fs.writeFileSync(sampleFile, 'synthetic receipt');
+    const outsideFile = path.join(tmp, 'outside.txt');
+    fs.writeFileSync(outsideFile, 'should be blocked');
+
+    const okSpec = writeJson(tmp, 'extended-ok.json', {
+      baseUrl: srv.url,
+      flows: [{
+        name: 'Extended controls happy path',
+        steps: [
+          { goto: '/' },
+          { goto: '/controls' },
+          { expectDisabled: '#submit-controls' },
+          { expectDisabled: '#locked-btn' },
+          { expectHidden: '#secret-banner' },
+          { expectValue: ['#prefill-input', 'REF-2026'] },
+          { expectCount: ['.item-row', 3] },
+          { expectNotText: 'Tooltip revealed' },
+          { hover: '#hover-target' },
+          { expectText: 'Tooltip revealed' },
+          { check: '#agree-terms' },
+          { expectText: 'Terms accepted' },
+          { uncheck: '#agree-terms' },
+          { expectText: 'Terms pending' },
+          { check: '#agree-terms' },
+          { upload: ['#doc-upload', sampleFile] },
+          { expectText: 'Attached: receipt.txt' },
+          { click: '#submit-controls' },
+          { assertApi: { method: 'POST', url: '/api/controls/save', status: 200, bodyContains: 'REF-2026' } },
+          { expectText: 'Saved REF-2026' },
+          { scroll: '#bottom-marker' },
+          { expectVisible: '#bottom-marker' },
+          { reload: true },
+          { expectText: 'Extended controls' },
+          { goBack: true },
+          { expectUrl: '/' },
+        ],
+      }],
+    });
+    const outOk = path.join(tmp, 'out-ext-ok');
+    const rOk = await runCli([okSpec, '--out', outOk, '--upload-dir', uploadDir, '--viewport', 'desktop', '--retries', '0']);
+    assert.equal(rOk.code, 0, `${rOk.stdout} ${rOk.stderr}`);
+
+    // Upload outside allowed directory must be BLOCKED
+    const blockedSpec = writeJson(tmp, 'extended-upload-block.json', {
+      baseUrl: srv.url,
+      flows: [{
+        name: 'Upload outside allowed dir blocked',
+        steps: [
+          { goto: '/controls' },
+          { upload: ['#doc-upload', outsideFile] },
+          { expectText: 'Attached: outside.txt' },
+        ],
+      }],
+    });
+    const outBlk = path.join(tmp, 'out-ext-blk');
+    const rBlk = await runCli([blockedSpec, '--out', outBlk, '--upload-dir', uploadDir, '--viewport', 'desktop', '--retries', '0']);
+    assert.equal(rBlk.code, 2, `${rBlk.stdout} ${rBlk.stderr}`);
+
+    // Failed assertApi captures failure-time screenshot and redacted text excerpt
+    const failApiSpec = writeJson(tmp, 'extended-fail-api.json', {
+      baseUrl: srv.url,
+      flows: [{
+        name: 'Fail API & failure capture',
+        steps: [
+          { goto: '/controls' },
+          { check: '#agree-terms' },
+          { click: '#submit-controls' },
+          { assertApi: { method: 'POST', url: '/api/controls/save', status: 201 } },
+        ],
+      }],
+    });
+    const outFail = path.join(tmp, 'out-ext-fail');
+    const rFail = await runCli([failApiSpec, '--out', outFail, '--viewport', 'desktop', '--retries', '0']);
+    assert.equal(rFail.code, 1);
+    const repFail = JSON.parse(fs.readFileSync(path.join(outFail, 'report.json'), 'utf8'));
+    assert.match(repFail.flows[0].error, /returned HTTP 200, expected 201/);
+    assert.ok(repFail.flows[0].failureTextExcerpt?.includes('Extended controls'));
+    assert.equal(repFail.flows[0].artifacts.length, 1);
+    assert.equal(repFail.flows[0].artifacts[0].kind, 'failure-screenshot');
+    assert.ok(fs.existsSync(path.join(outFail, repFail.flows[0].artifacts[0].file)));
+  });
 });
