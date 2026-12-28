@@ -13,7 +13,7 @@ import { validateSessionName } from './spec.js';
  *   If `icacls` is unavailable or fails, callers should treat Windows session files as protected
  *   only by the user's profile ACL (documented in README.md and SKILL.md).
  */
-function restrictPermissions(targetPath: string, isDirectory: boolean): void {
+export function restrictPermissions(targetPath: string, isDirectory: boolean): void {
   if (process.platform === 'win32') {
     const user = process.env.USERNAME || (() => {
       try {
