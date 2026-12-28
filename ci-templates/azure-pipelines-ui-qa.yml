@@ -1,0 +1,28 @@
+trigger:
+  - main
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - task: NodeTool@0
+    inputs:
+      versionSpec: '22.x'
+
+  - script: |
+      node rishvi-qa/skills/ui-qa/scripts/qa.mjs run \
+        --url "$(QA_BASE_URL)" \
+        --flows qa/flows.json \
+        --engines a11y,responsive,performance,security \
+        --allow "$(QA_ALLOWED_HOST)" \
+        --learn \
+        --out qa-report
+    displayName: Run rishvi-qa platform pipeline
+    env:
+      QA_EMAIL: $(QA_EMAIL)
+      QA_PASSWORD: $(QA_PASSWORD)
+      QA_NO_SANDBOX: '1'
+
+  - publish: qa-report
+    artifact: qa-report
+    condition: always()

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rishvi-qa.local/schemas/qa-report.v1.json",
+  "title": "Rishvi QA Report v1",
+  "type": "object",
+  "required": ["schemaVersion", "verdict", "exitCode", "baseUrl", "timestamp", "durationMs", "summary", "flows", "artifacts", "notTested"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "verdict": { "enum": ["PASS", "PARTIAL", "FAIL", "BLOCKED", "ERROR"] },
+    "exitCode": { "enum": [0, 1, 2, 3] },
+    "baseUrl": { "type": "string" },
+    "timestamp": { "type": "string" },
+    "durationMs": { "type": "number", "minimum": 0 },
+    "summary": {
+      "type": "object",
+      "required": ["totalRuns", "passed", "failed", "flaky", "blocked", "errored"],
+      "properties": {
+        "totalRuns": { "type": "integer", "minimum": 0 },
+        "passed": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "flaky": { "type": "integer", "minimum": 0 },
+        "blocked": { "type": "integer", "minimum": 0 },
+        "errored": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "flows": { "type": "array" },
+    "artifacts": { "type": "array" },
+    "notTested": { "type": "array", "items": { "type": "string" } }
+  }
+}

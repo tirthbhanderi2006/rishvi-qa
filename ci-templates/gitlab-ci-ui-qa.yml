@@ -1,0 +1,18 @@
+ui-qa:
+  image: node:22
+  stage: test
+  variables:
+    QA_NO_SANDBOX: "1"
+  script:
+    - node rishvi-qa/skills/ui-qa/scripts/qa.mjs run
+        --url "$QA_BASE_URL"
+        --flows qa/flows.json
+        --engines a11y,responsive,performance,security
+        --allow "$QA_ALLOWED_HOST"
+        --learn
+        --out qa-report
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths:
+      - qa-report/

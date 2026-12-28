@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rishvi-qa.local/schemas/defect.v1.json",
+  "title": "Rishvi QA Defect v1",
+  "type": "object",
+  "required": ["fingerprint", "title", "category", "severity", "verificationStatus", "route", "expected", "actual", "occurrenceCount"],
+  "properties": {
+    "fingerprint": { "type": "string", "pattern": "^[a-f0-9]{16}$" },
+    "title": { "type": "string" },
+    "category": {
+      "enum": ["functional", "runtime-exception", "api-5xx", "api-4xx", "policy", "a11y", "responsive", "performance", "security", "visual"]
+    },
+    "severity": { "enum": ["critical", "high", "medium", "low"] },
+    "verificationStatus": { "enum": ["VERIFIED", "UNCONFIRMED", "INCONCLUSIVE"] },
+    "lifecycle": { "type": "array", "items": { "type": "string" } },
+    "route": { "type": "string" },
+    "viewport": { "type": "string" },
+    "expected": { "type": "string" },
+    "actual": { "type": "string" },
+    "reproductionSteps": { "type": "array", "items": { "type": "string" } },
+    "evidenceFiles": { "type": "array", "items": { "type": "string" } },
+    "textExcerpt": { "type": "string" },
+    "occurrenceCount": { "type": "integer", "minimum": 1 }
+  }
+}

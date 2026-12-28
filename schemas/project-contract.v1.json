@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rishvi-qa.local/schemas/project-contract.v1.json",
+  "title": "Rishvi QA Project Contract v1",
+  "type": "object",
+  "required": ["schemaVersion", "projectId", "baseUrl", "allowedHosts"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "projectId": { "type": "string", "minLength": 1 },
+    "environment": { "enum": ["local", "dev", "staging", "preprod", "prod-readonly"] },
+    "baseUrl": { "type": "string", "format": "uri" },
+    "allowedHosts": { "type": "array", "items": { "type": "string" } },
+    "engines": {
+      "type": "array",
+      "items": { "enum": ["a11y", "responsive", "performance", "security", "visual"] }
+    },
+    "uploadDir": { "type": "string" },
+    "budgets": {
+      "type": "object",
+      "properties": {
+        "maxLoadMs": { "type": "integer", "minimum": 1 },
+        "maxTtfbMs": { "type": "integer", "minimum": 1 },
+        "maxApiLatencyMs": { "type": "integer", "minimum": 1 },
+        "visualDiffThresholdPct": { "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    }
+  }
+}
