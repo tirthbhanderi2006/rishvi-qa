@@ -68,6 +68,9 @@ export interface CliOptions {
   retries: number;
   chromePath?: string;
   noSandbox: boolean;
+  headed?: boolean;
+  slowMoMs?: number;
+  verbose?: boolean;
 }
 
 const SUPPORTED_KEYS = new Set(['Enter', 'Tab', 'Escape', 'Backspace', 'ArrowDown', 'ArrowUp', 'Space']);
@@ -120,12 +123,15 @@ export function parseCliArgs(argv: string[]): CliOptions {
   let retries = 1;
   let chromePath = process.env.CHROME_PATH;
   let noSandbox = Boolean(process.env.QA_NO_SANDBOX);
+  let headed = Boolean(process.env.QA_HEADED);
+  let slowMoMs = process.env.QA_SLOW_MO ? Number(process.env.QA_SLOW_MO) : 0;
+  let verbose = Boolean(process.env.QA_VERBOSE);
 
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i]!;
     if (token === '--help' || token === '-h') {
       throw new ConfigError(
-        'Usage: qa.mjs <flows.json> [--out <dir>] [--allow <host>] [--upload-dir <dir>] [--session <name>] [--viewport desktop|mobile|both] [--timeout <ms>] [--settle-timeout <ms>] [--retries <n>] [--chrome <path>] [--no-sandbox]',
+        'Usage: qa.mjs <flows.json> [--out <dir>] [--allow <host>] [--upload-dir <dir>] [--session <name>] [--viewport desktop|mobile|both] [--timeout <ms>] [--settle-timeout <ms>] [--retries <n>] [--chrome <path>] [--headed] [--slow-mo <ms>] [--verbose] [--no-sandbox]',
       );
     }
     if (token.startsWith('--')) {
@@ -182,6 +188,18 @@ export function parseCliArgs(argv: string[]): CliOptions {
         case '--no-sandbox':
           noSandbox = true;
           break;
+        case '--headed':
+          headed = true;
+          break;
+        case '--verbose':
+          verbose = true;
+          break;
+        case '--slow-mo': {
+          const raw = needValue();
+          if (!/^\d+$/.test(raw)) throw new ConfigError('--slow-mo requires a non-negative integer');
+          slowMoMs = Number(raw);
+          break;
+        }
         default:
           throw new ConfigError(`unknown flag: ${token}`);
       }
@@ -210,6 +228,9 @@ export function parseCliArgs(argv: string[]): CliOptions {
   if (uploadDir !== undefined) opts.uploadDir = uploadDir;
   if (session !== undefined) opts.session = session;
   if (chromePath !== undefined && chromePath !== '') opts.chromePath = chromePath;
+  if (headed) opts.headed = true;
+  if (Number.isFinite(slowMoMs) && slowMoMs > 0) opts.slowMoMs = slowMoMs;
+  if (verbose || headed) opts.verbose = true;
   return opts;
 }
 

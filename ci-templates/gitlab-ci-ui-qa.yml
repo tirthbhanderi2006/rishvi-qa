@@ -1,8 +1,11 @@
 ui-qa:
-  image: node:22
+  image: node:22-bookworm
   stage: test
   variables:
     QA_NO_SANDBOX: "1"
+    CHROME_PATH: "/usr/bin/chromium"
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends chromium && rm -rf /var/lib/apt/lists/*
   script:
     - node rishvi-qa/skills/ui-qa/scripts/qa.mjs run
         --url "$QA_BASE_URL"

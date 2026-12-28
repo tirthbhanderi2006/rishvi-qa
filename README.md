@@ -31,6 +31,9 @@ Common flags:
 | `--settle-timeout <ms>` | Angular/network quiescence timeout (default: `10000`) |
 | `--retries <n>` | Retry count for failed flows (default: `1`; `FLAKY` preserves first-attempt evidence) |
 | `--chrome <path>` | Explicit browser binary path (or set `CHROME_PATH`) |
+| `--headed` | Show the real browser window and live step logs while testing (or set `QA_HEADED=1`) |
+| `--slow-mo <ms>` | Pause between steps in milliseconds for visual debugging (or set `QA_SLOW_MO=500`) |
+| `--verbose` | Stream step-by-step PASS/FAIL logs live even in headless mode (or set `QA_VERBOSE=1`) |
 | `--no-sandbox` | Pass `--no-sandbox` to the browser (or set `QA_NO_SANDBOX=1`) |
 
 Outputs: `qa-report/report.md`, `qa-report/report.json`, and per-flow/attempt PNG screenshots.
@@ -58,16 +61,23 @@ node rishvi-qa/skills/ui-qa/scripts/qa.mjs discover --repo . --diff origin/main.
 # Risk-prioritized test plan & draft flows.json (uses historical learning boosts)
 node rishvi-qa/skills/ui-qa/scripts/qa.mjs plan --repo . --url http://localhost:4200 --out qa/flows.json
 
-# Specialized raw-CDP engines: a11y, responsive, performance, security, visual
-node rishvi-qa/skills/ui-qa/scripts/qa.mjs engines --url http://localhost:4200 --routes /,/login --engines a11y,responsive,performance,security,visual --approve-baselines
+# Specialized raw-CDP engines: a11y, responsive, performance, security, visual, network, data-integrity, localization
+node rishvi-qa/skills/ui-qa/scripts/qa.mjs engines --url http://localhost:4200 --routes /,/login --engines a11y,responsive,performance,security,visual,network,data-integrity,localization --full-responsive --approve-baselines
 
-# Full orchestrated pipeline: discover/plan → execute → engines → defect verification → learning → JSON/MD/HTML report
-node rishvi-qa/skills/ui-qa/scripts/qa.mjs run --url http://localhost:4200 --repo . --engines a11y,responsive,performance,security,visual --learn --out qa-report
+# Autonomous exploration (zero manual flows.json needed!)
+node rishvi-qa/skills/ui-qa/scripts/qa.mjs explore --url http://localhost:4200 --max-steps 20 --max-depth 2 --out qa-report
+
+# Full orchestrated pipeline: discover/explore/plan → execute → engines → defect verification → learning → JSON/MD/HTML/CSV report
+node rishvi-qa/skills/ui-qa/scripts/qa.mjs run --mode autonomous --url http://localhost:4200 --engines a11y,responsive,performance,security,visual,network,data-integrity,localization --full-responsive --learn --out qa-report
 ```
 
-- **Schemas:** [schemas/project-contract.v1.json](schemas/project-contract.v1.json), [schemas/qa-report.v1.json](schemas/qa-report.v1.json), [schemas/defect.v1.json](schemas/defect.v1.json)
+- **Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Schemas:** [schemas/project-contract.v1.json](schemas/project-contract.v1.json), [schemas/qa-report.v1.json](schemas/qa-report.v1.json), [schemas/defect.v1.json](schemas/defect.v1.json), [schemas/knowledge-graph.v1.json](schemas/knowledge-graph.v1.json)
+- **Example Contract:** [examples/project-contract.example.json](examples/project-contract.example.json)
 - **CI/CD templates:** [ci-templates/github-actions-ui-qa.yml](ci-templates/github-actions-ui-qa.yml), [ci-templates/gitlab-ci-ui-qa.yml](ci-templates/gitlab-ci-ui-qa.yml), [ci-templates/azure-pipelines-ui-qa.yml](ci-templates/azure-pipelines-ui-qa.yml)
-- **Honest boundaries:** Learning (`.rishvi-qa/history.json`) only reprioritizes routes and surfaces regression deltas — it never weakens verdicts or deletes failures. Passive security checks, browser perf timings, and automated a11y rules do not replace penetration tests, load tests, or manual WCAG audits.
+- **Browser support matrix:** Chromium / Google Chrome / Brave / Edge are natively supported via raw CDP. Firefox (`FIREFOX_BIDI_URL`) and Safari (`SAFARI_WEBDRIVER_URL`) expose adapter interfaces without Playwright/Puppeteer/Selenium and report `UNSUPPORTED` locally when no external endpoint is configured.
+- **Additional CLI flags:** `--mode autonomous|guided|combined`, `--routes /a,/b`, `--browser chromium|chrome|brave|edge|firefox|safari`, `--locale ar-SA`, `--timezone Asia/Riyadh`, `--role admin`, `--max-steps <n>`, `--max-depth <n>`, `--max-load-ms <n>`, `--max-ttfb-ms <n>`, `--max-api-latency-ms <n>`, `--visual-threshold <pct>`, `--full-responsive`, `--fail-on-perf-budget`, `--report-format all|html|json|md`, `--headed`, `--slow-mo <ms>`, `--verbose`.
+- **Honest boundaries:** Learning (`.rishvi-qa/history.json`, checksummed v2 with rollback & audit trail) only reprioritizes routes and surfaces regression deltas — it never weakens verdicts or deletes failures. Passive security checks, browser perf timings, and automated a11y rules do not replace penetration tests, distributed load tests, or manual WCAG audits.
 
 ## Development Setup (from a fresh clone)
 

@@ -149,7 +149,11 @@ describe('spec & CLI validation (Bugs #1, #2)', () => {
     assert.throws(() => validateSpec({ baseUrl: 'http://127.0.0.1:3000', flows: [{ name: 'Bad scroll', steps: [{ scroll: { y: '100' } }, { expectText: 'ok' }] }] }), ConfigError);
     assert.throws(() => validateSpec({ baseUrl: 'http://127.0.0.1:3000', flows: [{ name: 'Bad api status', steps: [{ assertApi: { method: 'GET', url: '/api/x', status: 999 } }] }] }), ConfigError);
 
-    const opts = parseCliArgs(['qa/flows.json', '--upload-dir', '/tmp/uploads']);
+    const opts = parseCliArgs(['qa/flows.json', '--upload-dir', '/tmp/uploads', '--headed', '--slow-mo', '350']);
     assert.equal(opts.uploadDir, path.resolve('/tmp/uploads'));
+    assert.equal(opts.headed, true);
+    assert.equal(opts.slowMoMs, 350);
+    assert.equal(opts.verbose, true);
+    assert.throws(() => parseCliArgs(['qa/flows.json', '--slow-mo', '-1']), ConfigError);
   });
 });

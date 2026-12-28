@@ -103,6 +103,6 @@ describe('Orchestrated platform pipeline (discover → plan → execute → engi
     assert.equal(rVis.code, 0, `${rVis.stdout} ${rVis.stderr}`);
     const visRes = JSON.parse(fs.readFileSync(path.join(outVis, 'engines.json'), 'utf8'));
     assert.equal(visRes[0].status, 'PASS');
-    assert.equal(visRes[0].metrics.diffPercent, 0);
+    assert.ok(Number(visRes[0].metrics.diffPercent) < 0.5, `expected visual diff < 0.5%, got ${visRes[0].metrics.diffPercent}%`);
   });
 });

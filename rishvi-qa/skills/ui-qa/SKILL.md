@@ -33,6 +33,9 @@ Act as an independent QA engineer. Report defects; do not fix app code unless as
 - `--settle-timeout <ms>`: Angular/network quiescence wait timeout (default: `10000`)
 - `--retries <n>`: retry count for failed flows (default: `1`; flaky keeps first-attempt evidence)
 - `--chrome <path>`: explicit Chromium/Brave/Chrome/Edge binary path (or set `CHROME_PATH`)
+- `--headed`: open a visible browser window so engineers can watch every action live (also enables live step logging; or set `QA_HEADED=1`)
+- `--slow-mo <ms>`: pause between steps in ms for easy visual inspection (e.g. `--slow-mo 500`; or set `QA_SLOW_MO=500`)
+- `--verbose`: print each step and its result in real time (even in headless mode; or set `QA_VERBOSE=1`)
 
 ## Flow format
 ```json

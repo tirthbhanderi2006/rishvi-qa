@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "1.0",
+  "projectId": "demo-shop",
+  "environment": "staging",
+  "baseUrl": "https://staging.example.com",
+  "allowedHosts": ["staging.example.com", "api-staging.example.com"],
+  "engines": ["a11y", "responsive", "performance", "security", "visual", "network", "data-integrity", "localization"],
+  "uploadDir": "qa/uploads",
+  "budgets": {
+    "maxLoadMs": 3500,
+    "maxTtfbMs": 1000,
+    "maxApiLatencyMs": 800,
+    "visualDiffThresholdPct": 0.5
+  }
+}

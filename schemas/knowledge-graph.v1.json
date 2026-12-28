@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rishvi-qa.local/schemas/knowledge-graph.v1.json",
+  "title": "Rishvi QA Application Knowledge Graph v1",
+  "type": "object",
+  "required": ["schemaVersion", "generatedAt", "mode", "baseUrl", "role", "discoveredRoutes", "discoveredForms", "observedApis", "issues", "nodes", "edges", "stats"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "mode": { "enum": ["autonomous", "guided", "combined"] },
+    "baseUrl": { "type": "string" },
+    "role": { "type": "string" },
+    "discoveredRoutes": { "type": "array", "items": { "type": "string" } },
+    "discoveredForms": { "type": "array" },
+    "observedApis": { "type": "array" },
+    "issues": { "type": "array" },
+    "nodes": { "type": "array" },
+    "edges": { "type": "array" },
+    "stats": { "type": "object" }
+  }
+}

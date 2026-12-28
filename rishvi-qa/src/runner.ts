@@ -280,6 +280,7 @@ export async function runSpec(spec: QaSpec, opts: CliOptions, callbacks: RunCall
         height,
         ...(opts.chromePath ? { chromePath: opts.chromePath } : {}),
         noSandbox: opts.noSandbox,
+        ...(opts.headed ? { headed: true } : {}),
         commandTimeoutMs: opts.commandTimeoutMs,
         ...(signal ? { signal } : {}),
       });
@@ -1003,12 +1004,19 @@ export async function runSpec(spec: QaSpec, opts: CliOptions, callbacks: RunCall
             }
           }
 
+          const durationMs = Date.now() - stepStart;
           steps.push({
             index: si,
             action: stepLabel,
             status: 'PASS',
-            durationMs: Date.now() - stepStart,
+            durationMs,
           });
+          if (opts.verbose) {
+            process.stdout.write(`  [${flow.name} · ${vp}] ${si + 1}/${flow.steps.length} ${redactor.redactText(stepLabel)} → PASS (${durationMs}ms)\n`);
+          }
+          if (opts.slowMoMs && opts.slowMoMs > 0) {
+            await sleep(opts.slowMoMs);
+          }
         } catch (err) {
           const msg = redactor.redactText(err instanceof Error ? err.message : String(err));
           if (err instanceof PolicyBlockedError || blockedNavReason) {
@@ -1024,13 +1032,17 @@ export async function runSpec(spec: QaSpec, opts: CliOptions, callbacks: RunCall
             status = 'FAIL';
             errorMsg = msg;
           }
+          const durationMs = Date.now() - stepStart;
           steps.push({
             index: si,
             action: stepLabel,
             status,
-            durationMs: Date.now() - stepStart,
+            durationMs,
             error: errorMsg,
           });
+          if (opts.verbose) {
+            process.stdout.write(`  [${flow.name} · ${vp}] ${si + 1}/${flow.steps.length} ${redactor.redactText(stepLabel)} → ${status}: ${errorMsg}\n`);
+          }
           // Capture exact screen state and text excerpt immediately at failure time
           if ((status === 'FAIL' || status === 'BLOCKED') && !browser.cdp.isClosed()) {
             try {

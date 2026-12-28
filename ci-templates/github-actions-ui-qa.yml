@@ -2,7 +2,13 @@ name: UI QA
 
 on:
   pull_request:
+  schedule:
+    - cron: '0 2 * * *'
   workflow_dispatch:
+
+concurrency:
+  group: ui-qa-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -11,15 +17,17 @@ permissions:
 jobs:
   ui-qa:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Run rishvi-qa flows
+      - name: Run rishvi-qa platform pipeline
         id: qa
         continue-on-error: true
         env:
@@ -27,11 +35,27 @@ jobs:
           QA_PASSWORD: ${{ secrets.QA_PASSWORD }}
           QA_NO_SANDBOX: "1"
         run: |
-          node rishvi-qa/skills/ui-qa/scripts/qa.mjs qa/flows.json \
-            --allow staging.yourcompany.com \
-            --out qa-report
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            node rishvi-qa/skills/ui-qa/scripts/qa.mjs run \
+              --mode autonomous \
+              --url "${{ vars.QA_BASE_URL }}" \
+              --engines a11y,responsive,performance,security,network,data-integrity,localization \
+              --full-responsive \
+              --allow "${{ vars.QA_ALLOWED_HOST }}" \
+              --learn \
+              --out qa-report
+          else
+            node rishvi-qa/skills/ui-qa/scripts/qa.mjs run \
+              --mode combined \
+              --url "${{ vars.QA_BASE_URL }}" \
+              --flows qa/flows.json \
+              --engines a11y,responsive,performance,security \
+              --allow "${{ vars.QA_ALLOWED_HOST }}" \
+              --learn \
+              --out qa-report
+          fi
 
-      - name: Upload QA report & screenshots
+      - name: Upload QA reports & screenshots
         uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -55,6 +79,6 @@ jobs:
               body: md.slice(0, 60000),
             });
 
-      - name: Fail job if QA gate failed
+      - name: Enforce deterministic release gate
         if: steps.qa.outcome != 'success'
         run: exit 1

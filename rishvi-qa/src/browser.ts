@@ -101,6 +101,7 @@ export interface LaunchOptions {
   height: number;
   chromePath?: string;
   noSandbox?: boolean;
+  headed?: boolean;
   commandTimeoutMs?: number;
   launchTimeoutMs?: number;
   signal?: AbortSignal;
@@ -128,7 +129,7 @@ export async function launchBrowser(opts: LaunchOptions): Promise<BrowserHandle>
     }
 
     const flags = [
-      '--headless=new',
+      ...(opts.headed ? [`--window-size=${opts.width},${opts.height}`] : ['--headless=new']),
       '--remote-debugging-port=0',
       `--user-data-dir=${userDataDir}`,
       '--no-first-run',
