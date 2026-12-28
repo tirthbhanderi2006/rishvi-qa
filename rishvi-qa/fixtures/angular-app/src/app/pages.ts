@@ -502,3 +502,72 @@ export class FlakyPage implements OnInit {
   `,
 })
 export class CollidingPage {}
+
+@Component({
+  standalone: true,
+  imports: [CommonModule, FormsModule],
+  template: `
+    <section class="card">
+      <h1>Extended controls</h1>
+
+      <label>
+        <input id="agree-terms" type="checkbox" [(ngModel)]="agreed" />
+        Accept terms
+      </label>
+      <p data-testid="agree-state">{{ agreed ? 'Terms accepted' : 'Terms pending' }}</p>
+
+      <div
+        id="hover-target"
+        data-testid="hover-target"
+        (mouseenter)="hovered = true"
+        (mouseleave)="hovered = false"
+        style="padding:0.5rem;border:1px dashed #627d98;border-radius:6px;margin-top:0.75rem;display:inline-block"
+      >
+        Hover over me
+      </div>
+      <p *ngIf="hovered" data-testid="hover-tip">Tooltip revealed</p>
+
+      <label for="doc-upload">Attach file</label>
+      <input id="doc-upload" type="file" (change)="onFile($event)" />
+      <p data-testid="upload-name">{{ uploadedName }}</p>
+
+      <label for="prefill-input">Reference code</label>
+      <input id="prefill-input" name="ref" [(ngModel)]="refCode" />
+
+      <div class="row">
+        <button type="button" id="submit-controls" [disabled]="!agreed" (click)="save()">Save controls</button>
+        <button type="button" id="locked-btn" disabled>Locked action</button>
+      </div>
+      <p *ngIf="apiStatus" data-testid="controls-api-status">{{ apiStatus }}</p>
+      <p id="secret-banner" style="display:none">Hidden element</p>
+
+      <ul data-testid="item-list">
+        <li *ngFor="let item of items" class="item-row">{{ item }}</li>
+      </ul>
+
+      <div style="height:600px"></div>
+      <p id="bottom-marker">Bottom reached</p>
+    </section>
+  `,
+})
+export class ControlsPage {
+  private readonly http = inject(HttpClient);
+  agreed = false;
+  hovered = false;
+  uploadedName = 'No file selected';
+  refCode = 'REF-2026';
+  apiStatus = '';
+  items = ['Alpha', 'Beta', 'Gamma'];
+
+  onFile(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const f = input.files?.[0];
+    this.uploadedName = f ? `Attached: ${f.name}` : 'No file selected';
+  }
+
+  save(): void {
+    this.http.post<{ saved: boolean; ref: string }>('/api/controls/save', { ref: this.refCode }).subscribe((res) => {
+      this.apiStatus = res.saved ? `Saved ${res.ref}` : 'Failed';
+    });
+  }
+}

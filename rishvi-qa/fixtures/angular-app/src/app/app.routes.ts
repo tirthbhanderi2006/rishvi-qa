@@ -14,6 +14,7 @@ import {
   EchoPage,
   FlakyPage,
   CollidingPage,
+  ControlsPage,
 } from './pages';
 
 export const routes: Routes = [
@@ -32,5 +33,6 @@ export const routes: Routes = [
   { path: 'echo', component: EchoPage },
   { path: 'flaky', component: FlakyPage },
   { path: 'colliding', component: CollidingPage },
+  { path: 'controls', component: ControlsPage },
   { path: '**', redirectTo: '' },
 ];

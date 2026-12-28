@@ -232,6 +232,12 @@ export async function startFixtureServer(options: { port?: number; host?: string
       return;
     }
 
+    if (pathname === '/api/controls/save' && method === 'POST') {
+      const body = await readJson(req);
+      sendJson(res, 200, { saved: true, ref: String(body.ref ?? '') });
+      return;
+    }
+
     // Missing static image intentionally returns 404 (warning-only, not API)
     if (pathname === '/assets/missing-badge.png' || pathname === '/favicon.ico') {
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
