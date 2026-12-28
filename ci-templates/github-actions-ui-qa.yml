@@ -1,0 +1,60 @@
+name: UI QA
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  ui-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run rishvi-qa flows
+        id: qa
+        continue-on-error: true
+        env:
+          QA_EMAIL: ${{ secrets.QA_EMAIL }}
+          QA_PASSWORD: ${{ secrets.QA_PASSWORD }}
+          QA_NO_SANDBOX: "1"
+        run: |
+          node rishvi-qa/skills/ui-qa/scripts/qa.mjs qa/flows.json \
+            --allow staging.yourcompany.com \
+            --out qa-report
+
+      - name: Upload QA report & screenshots
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-report
+          path: qa-report/
+          retention-days: 14
+
+      - name: Comment PR with verdict
+        uses: actions/github-script@v7
+        if: always() && github.event_name == 'pull_request'
+        with:
+          script: |
+            const fs = require('node:fs');
+            const md = fs.existsSync('qa-report/report.md')
+              ? fs.readFileSync('qa-report/report.md', 'utf8')
+              : 'UI QA did not produce a report (check job logs).';
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: md.slice(0, 60000),
+            });
+
+      - name: Fail job if QA gate failed
+        if: steps.qa.outcome != 'success'
+        run: exit 1

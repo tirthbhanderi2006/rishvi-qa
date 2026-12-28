@@ -24,6 +24,7 @@ Common flags:
 | --- | --- |
 | `--out <dir>` | Report output directory (default: `qa-report`) |
 | `--allow <host>` | Approve an extra hostname (repeatable; `localhost` and `127.0.0.1` are always allowed) |
+| `--upload-dir <dir>` | Allowed root directory for `upload` steps (default: `./qa`) |
 | `--session <name>` | Restore a saved login session snapshot for all flows |
 | `--viewport desktop\|mobile\|both` | Viewports to run (default: `both`) |
 | `--timeout <ms>` | Step condition timeout (default: `8000`) |
@@ -44,7 +45,9 @@ Outputs: `qa-report/report.md`, `qa-report/report.json`, and per-flow/attempt PN
 | `BLOCKED` | `2` | Disallowed host/redirect, app unreachable, cancelled, or session lock contention |
 | `ERROR` | `3` | Invalid CLI/spec config, browser launch failure, or browser crash |
 
-See [rishvi-qa/skills/ui-qa/SKILL.md](rishvi-qa/skills/ui-qa/SKILL.md) for the full `flows.json` format, `expectedResponses`, native `<select>`, and saved sessions documentation.
+See [rishvi-qa/skills/ui-qa/SKILL.md](rishvi-qa/skills/ui-qa/SKILL.md) for the full `flows.json` format (including `check`/`uncheck`, `hover`, `scroll`, `upload`, `goBack`/`reload`, `expectNotText`, `expectValue`, `expectHidden`, `expectDisabled`, `expectCount`, `assertApi`, `expectedResponses`, native `<select>`, and saved sessions).
+
+For CI/CD, see [ci-templates/github-actions-ui-qa.yml](ci-templates/github-actions-ui-qa.yml).
 
 ## Development Setup (from a fresh clone)
 

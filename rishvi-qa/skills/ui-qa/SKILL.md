@@ -26,6 +26,7 @@ Act as an independent QA engineer. Report defects; do not fix app code unless as
 ## CLI options
 - `--out <dir>`: report output directory (default: `qa-report`)
 - `--allow <host>`: approve an extra hostname (repeatable; `localhost` and `127.0.0.1` are always allowed)
+- `--upload-dir <dir>`: allowed root directory for `upload` steps (default: `./qa`; prevents arbitrary file access)
 - `--session <name>`: load a saved login session snapshot for all flows
 - `--viewport desktop|mobile|both`: viewports to run (default: `both`)
 - `--timeout <ms>`: step condition timeout (default: `8000`)
@@ -62,10 +63,20 @@ Act as an independent QA engineer. Report defects; do not fix app code unless as
 - `fill`: `["selector", "text" | "$ENV:NAME"]` (string values only)
 - `click`: `"selector"`
 - `select`: `["selector", "value"]` or `["selector", { "label": "Visible label" }]` (native `<select>`)
+- `check` / `uncheck`: `"selector"` (checkbox, radio, or `aria-checked` control)
+- `hover`: `"selector"` (dispatches `mouseMoved` to reveal tooltips/menus)
+- `scroll`: `"selector"` or `{ "x"?: number, "y"?: number }`
+- `upload`: `["selector", "path/to/file"]` (must reside inside `--upload-dir`, default `./qa`)
+- `goBack`: `true` / `reload`: `true`
 - `press`: `"Enter" | "Tab" | "Escape" | "Backspace" | "ArrowDown" | "ArrowUp" | "Space"`
-- `expectText`: `"substring"`
+- `expectText`: `"substring"` / `expectNotText`: `"substring"`
 - `expectUrl`: `"/exact-path?optional=query"` (exact path+query match for `/...`; full URL otherwise)
-- `expectVisible`: `"selector"`
+- `expectVisible`: `"selector"` / `expectHidden`: `"selector"` / `expectDisabled`: `"selector"`
+- `expectValue`: `["selector", "expected" | "$ENV:NAME"]`
+- `expectCount`: `["selector", number]` (exact `querySelectorAll` match count)
+- `assertApi`: `{ "method": "POST", "url": "/api/...", "status": 200, "bodyContains"?: "substring" }`
+
+On any step failure, `qa.mjs` captures a failure-time screenshot (`*-failure.png`) and a redacted page-text excerpt immediately before teardown.
 
 ### Saved sessions & expected responses
 - Use `"saveSession": "name"` on a passing login flow to snapshot cookies + `localStorage` + `sessionStorage` to `.rishvi-qa/sessions/<name>.json` (`0600` on POSIX, best-effort user-only `icacls` ACL on Windows, gitignored).
