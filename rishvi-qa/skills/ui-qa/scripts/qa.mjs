@@ -220,7 +220,7 @@ var require_limiter = __commonJS({
 var require_permessage_deflate = __commonJS({
   "node_modules/ws/lib/permessage-deflate.js"(exports, module) {
     "use strict";
-    var zlib = __require("zlib");
+    var zlib2 = __require("zlib");
     var bufferUtil = require_buffer_util();
     var Limiter = require_limiter();
     var { kStatusCode, NOOP } = require_constants();
@@ -498,8 +498,8 @@ var require_permessage_deflate = __commonJS({
         const endpoint = this._isServer ? "client" : "server";
         if (!this._inflate) {
           const key = `${endpoint}_max_window_bits`;
-          const windowBits = typeof this.params[key] !== "number" ? zlib.Z_DEFAULT_WINDOWBITS : this.params[key];
-          this._inflate = zlib.createInflateRaw({
+          const windowBits = typeof this.params[key] !== "number" ? zlib2.Z_DEFAULT_WINDOWBITS : this.params[key];
+          this._inflate = zlib2.createInflateRaw({
             ...this._options.zlibInflateOptions,
             windowBits
           });
@@ -543,8 +543,8 @@ var require_permessage_deflate = __commonJS({
         const endpoint = this._isServer ? "server" : "client";
         if (!this._deflate) {
           const key = `${endpoint}_max_window_bits`;
-          const windowBits = typeof this.params[key] !== "number" ? zlib.Z_DEFAULT_WINDOWBITS : this.params[key];
-          this._deflate = zlib.createDeflateRaw({
+          const windowBits = typeof this.params[key] !== "number" ? zlib2.Z_DEFAULT_WINDOWBITS : this.params[key];
+          this._deflate = zlib2.createDeflateRaw({
             ...this._options.zlibDeflateOptions,
             windowBits
           });
@@ -554,7 +554,7 @@ var require_permessage_deflate = __commonJS({
         }
         this._deflate[kCallback] = callback;
         this._deflate.write(data);
-        this._deflate.flush(zlib.Z_SYNC_FLUSH, () => {
+        this._deflate.flush(zlib2.Z_SYNC_FLUSH, () => {
           if (!this._deflate) {
             return;
           }
@@ -3855,175 +3855,21 @@ var require_websocket_server = __commonJS({
   }
 });
 
-// src/report.ts
-import fs from "node:fs";
-import path from "node:path";
-var DEFAULT_NOT_TESTED = [
-  "Flows or features not included in the spec",
-  "Visual baseline diffing",
-  "Full WCAG accessibility conformance",
-  "Performance budgets and load testing",
-  "Security penetration testing",
-  "Firefox, Safari, and real mobile devices",
-  "Screenshot binary content is not text-redacted"
-];
-function matchExpectedResponse(rules, method, responseUrl, status, baseUrl) {
-  if (status >= 500) return false;
-  let actualPath;
-  try {
-    actualPath = new URL(responseUrl).pathname;
-  } catch {
-    return false;
-  }
-  const upper = method.toUpperCase();
-  return rules.some((rule) => {
-    if (rule.status !== status) return false;
-    if (rule.method.toUpperCase() !== upper) return false;
-    let rulePath;
-    try {
-      rulePath = rule.url.startsWith("/") ? new URL(rule.url, baseUrl).pathname : new URL(rule.url).pathname;
-    } catch {
-      return false;
-    }
-    return actualPath === rulePath;
-  });
-}
-function classifyHttpIssue(params) {
-  const { method, url, status, resourceType, expectedResponses, baseUrl } = params;
-  if (status < 400) return null;
-  const isApi = resourceType === "XHR" || resourceType === "Fetch";
-  const detail = `${method.toUpperCase()} ${status} ${url}`;
-  if (status >= 500) {
-    return { type: "http5xx", severity: "blocking", detail, method, url, status, resourceType };
-  }
-  if (matchExpectedResponse(expectedResponses, method, url, status, baseUrl)) {
-    return { type: "http4xx", severity: "expected", detail, method, url, status, resourceType };
-  }
-  if (isApi) {
-    return { type: "http4xx", severity: "warning", detail, method, url, status, resourceType };
-  }
-  return { type: "http4xx_static", severity: "warning", detail, method, url, status, resourceType };
-}
-function computeVerdict(flows, runLevel) {
-  if (runLevel?.verdict === "ERROR") return { verdict: "ERROR", exitCode: 3 };
-  if (runLevel?.verdict === "BLOCKED") return { verdict: "BLOCKED", exitCode: 2 };
-  if (flows.some((f) => f.status === "ERROR")) return { verdict: "ERROR", exitCode: 3 };
-  if (flows.some((f) => f.status === "BLOCKED")) return { verdict: "BLOCKED", exitCode: 2 };
-  const hasFail = flows.some((f) => {
-    if (f.critical && (f.status === "FAIL" || f.status === "FLAKY")) return true;
-    return f.issues.some((i) => i.type === "exception" || i.type === "http5xx");
-  });
-  if (hasFail) return { verdict: "FAIL", exitCode: 1 };
-  const hasPartial = flows.some((f) => {
-    if (!f.critical && (f.status === "FAIL" || f.status === "FLAKY")) return true;
-    return f.issues.some((i) => i.type === "http4xx" && i.severity !== "expected");
-  });
-  if (hasPartial) return { verdict: "PARTIAL", exitCode: 1 };
-  return { verdict: "PASS", exitCode: 0 };
-}
-function buildReport(params) {
-  const { baseUrl, durationMs, browser, runLevel, redactor } = params;
-  const redact = (obj) => redactor ? redactor.redactJson(obj) : obj;
-  const flows = params.flows;
-  const { verdict, exitCode } = computeVerdict(flows, runLevel);
-  const artifacts = flows.flatMap((f) => f.artifacts);
-  const report = {
-    schemaVersion: "1.0",
-    verdict,
-    exitCode,
-    baseUrl,
-    timestamp: params.timestamp ?? (/* @__PURE__ */ new Date()).toISOString(),
-    durationMs,
-    summary: {
-      totalRuns: flows.length,
-      passed: flows.filter((f) => f.status === "PASS").length,
-      failed: flows.filter((f) => f.status === "FAIL").length,
-      flaky: flows.filter((f) => f.status === "FLAKY").length,
-      blocked: flows.filter((f) => f.status === "BLOCKED").length,
-      errored: flows.filter((f) => f.status === "ERROR").length
-    },
-    flows,
-    artifacts,
-    notTested: [...DEFAULT_NOT_TESTED]
-  };
-  if (browser !== void 0) report.browser = browser;
-  if (runLevel?.reason !== void 0) report.reason = runLevel.reason;
-  return redact(report);
-}
-function renderMarkdown(report) {
-  const lines = [
-    `# QA report: ${report.verdict}`,
-    `${report.baseUrl} \xB7 ${report.timestamp} \xB7 ${report.durationMs}ms`,
-    ""
-  ];
-  if (report.browser) {
-    lines.push(`Browser: ${report.browser}`, "");
-  }
-  if (report.reason) {
-    lines.push(`Reason: ${report.reason}`, "");
-  }
-  lines.push(
-    `${report.summary.passed}/${report.summary.totalRuns} flow runs passed (${report.summary.failed} failed, ${report.summary.flaky} flaky, ${report.summary.blocked} blocked, ${report.summary.errored} error).`,
-    ""
-  );
-  for (const flow of report.flows) {
-    lines.push(`## ${flow.status}: ${flow.name} (${flow.viewport}${flow.critical ? ", critical" : ", non-critical"})`);
-    if (flow.error) {
-      lines.push(`- Failed at \`${flow.failedStep ?? "unknown"}\`: ${flow.error}`);
-    }
-    if (flow.failureTextExcerpt) {
-      const compact = flow.failureTextExcerpt.replace(/\s+/g, " ").trim();
-      lines.push(`- Page text at failure: "${compact}"`);
-    }
-    if (flow.attempts.length > 1) {
-      lines.push(`- Attempts: ${flow.attempts.length} (${flow.attempts.map((a) => `#${a.attempt}:${a.status}`).join(", ")})`);
-    }
-    const seen = /* @__PURE__ */ new Set();
-    for (const issue of flow.issues) {
-      const label = issue.severity === "expected" ? `${issue.type} (expected)` : issue.type;
-      const line = `- ${label}: ${issue.detail}`;
-      if (!seen.has(line)) {
-        seen.add(line);
-        lines.push(line);
-      }
-    }
-    for (const art of flow.artifacts) {
-      const label = art.kind === "failure-screenshot" ? "Failure screenshot" : "Screenshot";
-      lines.push(`- ${label} (attempt ${art.attempt}): ${art.file}`);
-    }
-    lines.push("");
-  }
-  lines.push("## Not tested");
-  for (const item of report.notTested) {
-    lines.push(`- ${item}`);
-  }
-  lines.push("");
-  return lines.join("\n");
-}
-function writeAtomic(filePath, content) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tmp, content, "utf8");
-  fs.renameSync(tmp, filePath);
-}
-function writeReportFiles(outDir, report) {
-  fs.mkdirSync(outDir, { recursive: true });
-  const jsonPath = path.join(outDir, "report.json");
-  const mdPath = path.join(outDir, "report.md");
-  writeAtomic(jsonPath, JSON.stringify(report, null, 2) + "\n");
-  writeAtomic(mdPath, renderMarkdown(report));
-  return { jsonPath, mdPath };
-}
+// src/cli.ts
+import fs10 from "node:fs";
+import path10 from "node:path";
 
-// src/runner.ts
-import fs5 from "node:fs";
-import path5 from "node:path";
+// src/engines.ts
+import crypto from "node:crypto";
+import fs4 from "node:fs";
+import path4 from "node:path";
+import zlib from "node:zlib";
 
 // src/browser.ts
 import { spawn } from "node:child_process";
-import fs2 from "node:fs";
+import fs from "node:fs";
 import os from "node:os";
-import path2 from "node:path";
+import path from "node:path";
 
 // node_modules/ws/wrapper.mjs
 var import_stream = __toESM(require_stream(), 1);
@@ -4290,15 +4136,15 @@ var CANDIDATE_BINARIES = [
 ];
 function findBrowserBinary(explicitPath) {
   if (explicitPath) {
-    if (fs2.existsSync(explicitPath)) return explicitPath;
+    if (fs.existsSync(explicitPath)) return explicitPath;
     throw new BrowserLaunchError(`browser binary not found at specified path: ${explicitPath}`);
   }
   if (process.env.CHROME_PATH) {
-    if (fs2.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
+    if (fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
     throw new BrowserLaunchError(`CHROME_PATH does not exist: ${process.env.CHROME_PATH}`);
   }
   for (const candidate of CANDIDATE_BINARIES) {
-    if (fs2.existsSync(candidate)) return candidate;
+    if (fs.existsSync(candidate)) return candidate;
   }
   throw new BrowserLaunchError("no Chromium-based browser found (Brave/Chrome/Edge/Chromium); set CHROME_PATH or --chrome");
 }
@@ -4334,7 +4180,7 @@ async function cleanupProcessAndDir(proc, dir) {
   }
   for (let i = 0; i < 6; i++) {
     try {
-      fs2.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true });
       break;
     } catch {
       await sleep(150);
@@ -4344,7 +4190,7 @@ async function cleanupProcessAndDir(proc, dir) {
 async function launchBrowser(opts) {
   const binary = findBrowserBinary(opts.chromePath);
   const launchTimeoutMs = opts.launchTimeoutMs ?? 12e3;
-  const userDataDir = fs2.mkdtempSync(path2.join(os.tmpdir(), "rishvi-qa-"));
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "rishvi-qa-"));
   let proc;
   let cdp;
   let closedByUs = false;
@@ -4397,7 +4243,7 @@ async function launchBrowser(opts) {
       exitReason = `browser exited (code=${code}, signal=${signal})`;
       if (!closedByUs) cdp?.forceClose(exitReason);
     });
-    const portFile = path2.join(userDataDir, "DevToolsActivePort");
+    const portFile = path.join(userDataDir, "DevToolsActivePort");
     const deadline = Date.now() + launchTimeoutMs;
     let port;
     while (Date.now() < deadline) {
@@ -4413,8 +4259,8 @@ async function launchBrowser(opts) {
           `browser exited before DevTools port was ready (code=${earlyExit.code}, signal=${earlyExit.signal})${extra}`
         );
       }
-      if (fs2.existsSync(portFile)) {
-        const content = fs2.readFileSync(portFile, "utf8").trim();
+      if (fs.existsSync(portFile)) {
+        const content = fs.readFileSync(portFile, "utf8").trim();
         const firstLine = content.split("\n")[0]?.trim();
         if (firstLine && /^\d+$/.test(firstLine)) {
           port = firstLine;
@@ -4429,7 +4275,7 @@ async function launchBrowser(opts) {
     }
     const versionRes = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(5e3) });
     const versionInfo = await versionRes.json();
-    const product = versionInfo.Browser ?? path2.basename(binary);
+    const product = versionInfo.Browser ?? path.basename(binary);
     let wsUrl;
     const listDeadline = Date.now() + 5e3;
     while (Date.now() < listDeadline) {
@@ -4786,13 +4632,13 @@ var Redactor = class {
 
 // src/session.ts
 import { execFileSync } from "node:child_process";
-import fs4 from "node:fs";
+import fs3 from "node:fs";
 import os2 from "node:os";
-import path4 from "node:path";
+import path3 from "node:path";
 
 // src/spec.ts
-import fs3 from "node:fs";
-import path3 from "node:path";
+import fs2 from "node:fs";
+import path2 from "node:path";
 var ConfigError = class extends Error {
   code = "ERROR";
   constructor(message) {
@@ -4875,7 +4721,7 @@ function parseCliArgs(argv) {
           break;
         }
         case "--upload-dir":
-          uploadDir = path3.resolve(needValue());
+          uploadDir = path2.resolve(needValue());
           break;
         case "--session":
           session = validateSessionName(needValue());
@@ -4922,8 +4768,8 @@ function parseCliArgs(argv) {
     throw new ConfigError("missing flows spec path (Usage: qa.mjs <flows.json> [options])");
   }
   const opts = {
-    specPath: path3.resolve(specPath),
-    outDir: path3.resolve(outDir),
+    specPath: path2.resolve(specPath),
+    outDir: path2.resolve(outDir),
     allowHosts,
     viewports,
     stepTimeoutMs,
@@ -5199,12 +5045,12 @@ function validateSpec(raw) {
   return spec;
 }
 function loadSpecFile(specPath) {
-  if (!fs3.existsSync(specPath)) {
+  if (!fs2.existsSync(specPath)) {
     throw new ConfigError(`spec file not found: ${specPath}`);
   }
   let text;
   try {
-    text = fs3.readFileSync(specPath, "utf8");
+    text = fs2.readFileSync(specPath, "utf8");
   } catch (err) {
     throw new ConfigError(`cannot read spec file: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -5239,7 +5085,7 @@ function restrictPermissions(targetPath, isDirectory) {
     }
     return;
   }
-  fs4.chmodSync(targetPath, isDirectory ? 448 : 384);
+  fs3.chmodSync(targetPath, isDirectory ? 448 : 384);
 }
 var SessionLockError = class extends Error {
   code = "BLOCKED";
@@ -5249,15 +5095,15 @@ var SessionLockError = class extends Error {
   }
 };
 function getSessionsDir(cwd = process.cwd()) {
-  return path4.join(cwd, ".rishvi-qa", "sessions");
+  return path3.join(cwd, ".rishvi-qa", "sessions");
 }
 function getSessionFilePath(name, cwd = process.cwd()) {
   validateSessionName(name);
-  return path4.join(getSessionsDir(cwd), `${name}.json`);
+  return path3.join(getSessionsDir(cwd), `${name}.json`);
 }
 function getLockFilePath(name, cwd = process.cwd()) {
   validateSessionName(name);
-  return path4.join(getSessionsDir(cwd), `${name}.lock`);
+  return path3.join(getSessionsDir(cwd), `${name}.lock`);
 }
 function isProcessAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -5270,12 +5116,12 @@ function isProcessAlive(pid) {
 }
 function acquireSessionLock(name, cwd = process.cwd(), staleMs = 5 * 6e4) {
   const dir = getSessionsDir(cwd);
-  fs4.mkdirSync(dir, { recursive: true, mode: 448 });
+  fs3.mkdirSync(dir, { recursive: true, mode: 448 });
   restrictPermissions(dir, true);
   const lockPath = getLockFilePath(name, cwd);
   const tryCreate = () => {
-    const fd2 = fs4.openSync(lockPath, "wx", 384);
-    fs4.writeFileSync(fd2, JSON.stringify({ pid: process.pid, createdAt: Date.now() }), "utf8");
+    const fd2 = fs3.openSync(lockPath, "wx", 384);
+    fs3.writeFileSync(fd2, JSON.stringify({ pid: process.pid, createdAt: Date.now() }), "utf8");
     restrictPermissions(lockPath, false);
     return fd2;
   };
@@ -5286,13 +5132,13 @@ function acquireSessionLock(name, cwd = process.cwd(), staleMs = 5 * 6e4) {
     if (err.code !== "EEXIST") throw err;
     let stale = false;
     try {
-      const data = JSON.parse(fs4.readFileSync(lockPath, "utf8"));
+      const data = JSON.parse(fs3.readFileSync(lockPath, "utf8"));
       const pid = Number(data.pid ?? 0);
       const createdAt = Number(data.createdAt ?? 0);
       stale = !isProcessAlive(pid) || Date.now() - createdAt > staleMs;
     } catch {
       try {
-        const stat = fs4.statSync(lockPath);
+        const stat = fs3.statSync(lockPath);
         stale = Date.now() - stat.mtimeMs > 5e3;
       } catch {
         stale = true;
@@ -5302,7 +5148,7 @@ function acquireSessionLock(name, cwd = process.cwd(), staleMs = 5 * 6e4) {
       throw new SessionLockError(`session "${name}" is already in use by another run`);
     }
     try {
-      fs4.unlinkSync(lockPath);
+      fs3.unlinkSync(lockPath);
     } catch {
     }
     try {
@@ -5316,11 +5162,11 @@ function acquireSessionLock(name, cwd = process.cwd(), staleMs = 5 * 6e4) {
     if (released) return;
     released = true;
     try {
-      fs4.closeSync(fd);
+      fs3.closeSync(fd);
     } catch {
     }
     try {
-      fs4.unlinkSync(lockPath);
+      fs3.unlinkSync(lockPath);
     } catch {
     }
   };
@@ -5354,22 +5200,22 @@ function filterSnapshotForPolicy(raw, policy, nowSec = Date.now() / 1e3) {
 }
 function saveSessionSnapshot(name, snapshot, cwd = process.cwd()) {
   const dir = getSessionsDir(cwd);
-  fs4.mkdirSync(dir, { recursive: true, mode: 448 });
+  fs3.mkdirSync(dir, { recursive: true, mode: 448 });
   restrictPermissions(dir, true);
   const filePath = getSessionFilePath(name, cwd);
   const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs4.writeFileSync(tmp, JSON.stringify(snapshot, null, 2) + "\n", { encoding: "utf8", mode: 384 });
+  fs3.writeFileSync(tmp, JSON.stringify(snapshot, null, 2) + "\n", { encoding: "utf8", mode: 384 });
   restrictPermissions(tmp, false);
-  fs4.renameSync(tmp, filePath);
+  fs3.renameSync(tmp, filePath);
   restrictPermissions(filePath, false);
   return filePath;
 }
 function loadSessionSnapshot(name, policy, cwd = process.cwd()) {
   const filePath = getSessionFilePath(name, cwd);
-  if (!fs4.existsSync(filePath)) return null;
+  if (!fs3.existsSync(filePath)) return null;
   let parsed;
   try {
-    parsed = JSON.parse(fs4.readFileSync(filePath, "utf8"));
+    parsed = JSON.parse(fs3.readFileSync(filePath, "utf8"));
   } catch (err) {
     throw new Error(`corrupt session snapshot "${name}": ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -5479,7 +5325,1538 @@ async function waitForSettle(tracker, opts) {
   throw new SettleTimeoutError(`page did not settle within ${opts.timeoutMs}ms (pending: ${detail})`, pending);
 }
 
+// src/engines.ts
+function paeth(a, b, c) {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+function decodePng(buf) {
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  if (buf.length < 33 || !buf.subarray(0, 8).equals(sig)) return null;
+  let offset = 8;
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  let interlace = 0;
+  const idatChunks = [];
+  while (offset + 8 <= buf.length) {
+    const len = buf.readUInt32BE(offset);
+    const type = buf.subarray(offset + 4, offset + 8).toString("ascii");
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + len;
+    if (dataEnd + 4 > buf.length) return null;
+    const data = buf.subarray(dataStart, dataEnd);
+    if (type === "IHDR") {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8] ?? 0;
+      colorType = data[9] ?? 0;
+      interlace = data[12] ?? 0;
+    } else if (type === "IDAT") {
+      idatChunks.push(data);
+    } else if (type === "IEND") {
+      break;
+    }
+    offset = dataEnd + 4;
+  }
+  if (bitDepth !== 8 || interlace !== 0 || colorType !== 2 && colorType !== 6) {
+    return null;
+  }
+  const channels = colorType === 6 ? 4 : 3;
+  const raw = zlib.inflateSync(Buffer.concat(idatChunks));
+  const stride = width * channels;
+  const pixels = Buffer.alloc(height * stride);
+  let inOff = 0;
+  for (let y = 0; y < height; y++) {
+    const filter = raw[inOff++] ?? 0;
+    const rowStart = y * stride;
+    for (let x = 0; x < stride; x++) {
+      const val = raw[inOff++] ?? 0;
+      const a = x >= channels ? pixels[rowStart + x - channels] ?? 0 : 0;
+      const b = y > 0 ? pixels[rowStart - stride + x] ?? 0 : 0;
+      const c = y > 0 && x >= channels ? pixels[rowStart - stride + x - channels] ?? 0 : 0;
+      let decoded = val;
+      if (filter === 1) decoded = val + a & 255;
+      else if (filter === 2) decoded = val + b & 255;
+      else if (filter === 3) decoded = val + (a + b >> 1) & 255;
+      else if (filter === 4) decoded = val + paeth(a, b, c) & 255;
+      pixels[rowStart + x] = decoded;
+    }
+  }
+  return { width, height, channels, pixels };
+}
+function comparePngBuffers(baselineBuf, currentBuf, tolerance = 10) {
+  if (baselineBuf.equals(currentBuf)) {
+    return { supported: true, sizeChanged: false, diffPercent: 0, changedPixels: 0, totalPixels: 1 };
+  }
+  const a = decodePng(baselineBuf);
+  const b = decodePng(currentBuf);
+  if (!a || !b) {
+    return { supported: false, sizeChanged: false, diffPercent: 100, changedPixels: 0, totalPixels: 0 };
+  }
+  if (a.width !== b.width || a.height !== b.height || a.channels !== b.channels) {
+    return { supported: true, sizeChanged: true, diffPercent: 100, changedPixels: b.width * b.height, totalPixels: b.width * b.height };
+  }
+  const totalPixels = a.width * a.height;
+  let changed = 0;
+  for (let i = 0; i < a.pixels.length; i += a.channels) {
+    const dr = Math.abs((a.pixels[i] ?? 0) - (b.pixels[i] ?? 0));
+    const dg = Math.abs((a.pixels[i + 1] ?? 0) - (b.pixels[i + 1] ?? 0));
+    const db = Math.abs((a.pixels[i + 2] ?? 0) - (b.pixels[i + 2] ?? 0));
+    if (dr > tolerance || dg > tolerance || db > tolerance) {
+      changed++;
+    }
+  }
+  const diffPercent = totalPixels > 0 ? Number((changed / totalPixels * 100).toFixed(3)) : 0;
+  return { supported: true, sizeChanged: false, diffPercent, changedPixels: changed, totalPixels };
+}
+function slug(v) {
+  return v.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "root";
+}
+function findingId(engine, rule, route, detail) {
+  return crypto.createHash("sha256").update(`${engine}|${rule}|${route}|${detail}`).digest("hex").slice(0, 12);
+}
+async function evalInPage(browser, fnSource, ...args) {
+  const res = await browser.cdp.send("Runtime.evaluate", {
+    expression: `(${fnSource})(...${JSON.stringify(args)})`,
+    returnByValue: true,
+    awaitPromise: false
+  });
+  if (res.exceptionDetails) {
+    throw new Error(res.exceptionDetails.exception?.description ?? res.exceptionDetails.text ?? "eval failed");
+  }
+  return res.result?.value;
+}
+var RESPONSIVE_PROFILES = [
+  { name: "desktop-1440", width: 1440, height: 900, mobile: false },
+  { name: "desktop-1366", width: 1366, height: 768, mobile: false },
+  { name: "tablet-768", width: 768, height: 1024, mobile: false },
+  { name: "mobile-390", width: 390, height: 844, mobile: true }
+];
+async function runSpecializedEngines(opts) {
+  const cwd = opts.cwd ?? process.cwd();
+  const policy = new UrlPolicy(opts.allowHosts ?? []);
+  const redactor = opts.redactor ?? new Redactor();
+  const baselinesDir = opts.baselinesDir ?? path4.join(cwd, ".rishvi-qa", "baselines");
+  const threshold = opts.visualDiffThresholdPct ?? 0.5;
+  const results = [];
+  for (const route of opts.routes) {
+    const startedUrl = await policy.resolveWithDns(route, opts.baseUrl);
+    const baseOrigin = new URL(opts.baseUrl).origin;
+    const isHttps = startedUrl.startsWith("https://");
+    let browser;
+    try {
+      browser = await launchBrowser({
+        width: 1440,
+        height: 900,
+        ...opts.chromePath ? { chromePath: opts.chromePath } : {},
+        noSandbox: Boolean(opts.noSandbox),
+        commandTimeoutMs: 15e3
+      });
+      const { cdp } = browser;
+      const settleTracker = new SettleTracker();
+      const responseHeaders = /* @__PURE__ */ new Map();
+      const requestTimes = /* @__PURE__ */ new Map();
+      const apiLatencies = [];
+      const crossOriginCalls = [];
+      await cdp.send("Fetch.enable", {
+        patterns: [{ resourceType: "Document", requestStage: "Request" }]
+      });
+      cdp.on("Fetch.requestPaused", (p) => {
+        const requestId = String(p.requestId ?? "");
+        const reqUrl = String(p.request?.url ?? "");
+        if (!policy.checkUrl(reqUrl).allowed) {
+          void cdp.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }).catch(() => {
+          });
+          return;
+        }
+        void cdp.send("Fetch.continueRequest", { requestId }).catch(() => {
+        });
+      });
+      cdp.on("Network.requestWillBeSent", (p) => {
+        const id = String(p.requestId ?? "");
+        const reqUrl = String(p.request?.url ?? "");
+        const method = String(p.request?.method ?? "GET");
+        const type = String(p.type ?? "Other");
+        settleTracker.onRequestStart(id, reqUrl, method, type);
+        requestTimes.set(id, { url: reqUrl, start: Date.now(), type });
+        if ((type === "XHR" || type === "Fetch") && reqUrl.startsWith("http")) {
+          try {
+            if (new URL(reqUrl).origin !== baseOrigin) {
+              crossOriginCalls.push(redactor.redactUrl(reqUrl));
+            }
+          } catch {
+          }
+        }
+      });
+      cdp.on("Network.responseReceived", (p) => {
+        const id = String(p.requestId ?? "");
+        const resp = p.response ?? {};
+        settleTracker.onResponseHeaders(id, resp.mimeType);
+        if (resp.headers && p.type === "Document") {
+          const normalized = {};
+          for (const [k, v] of Object.entries(resp.headers)) {
+            normalized[k.toLowerCase()] = String(v);
+          }
+          responseHeaders.set(String(resp.url ?? ""), normalized);
+        }
+      });
+      cdp.on("Network.loadingFinished", (p) => {
+        const id = String(p.requestId ?? "");
+        settleTracker.onRequestEnd(id);
+        const meta = requestTimes.get(id);
+        if (meta && (meta.type === "XHR" || meta.type === "Fetch")) {
+          apiLatencies.push({ url: redactor.redactUrl(meta.url), durationMs: Date.now() - meta.start });
+        }
+      });
+      cdp.on("Network.loadingFailed", (p) => settleTracker.onRequestEnd(String(p.requestId ?? "")));
+      await cdp.send("Page.navigate", { url: startedUrl });
+      await waitForSettle(settleTracker, {
+        timeoutMs: opts.settleTimeoutMs ?? 1e4,
+        networkQuietMs: 220,
+        domQuietMs: 120,
+        redactor,
+        checkDomReadyAndQuiet: async () => evalInPage(browser, `() => document.readyState === 'complete'`)
+      });
+      for (const engine of opts.engines) {
+        const t0 = Date.now();
+        const findings = [];
+        let metrics = {};
+        let limitations = [];
+        let status = "PASS";
+        if (engine === "a11y") {
+          const audit = await evalInPage(
+            browser,
+            `() => {
+              const findings = [];
+              if (!document.documentElement.getAttribute('lang')) {
+                findings.push({ rule: 'html-has-lang', severity: 'blocking', message: '<html> element is missing a lang attribute', selector: 'html' });
+              }
+              if (!document.querySelector('main, [role=main]')) {
+                findings.push({ rule: 'landmark-main', severity: 'warning', message: 'Page has no <main> landmark', selector: 'body' });
+              }
+              const headings = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].map((h) => Number(h.tagName[1]));
+              for (let i = 1; i < headings.length; i++) {
+                if (headings[i] - headings[i - 1] > 1) {
+                  findings.push({ rule: 'heading-order', severity: 'warning', message: 'Heading level skipped from h' + headings[i - 1] + ' to h' + headings[i] });
+                }
+              }
+              const idCounts = new Map();
+              for (const el of document.querySelectorAll('[id]')) {
+                idCounts.set(el.id, (idCounts.get(el.id) || 0) + 1);
+              }
+              for (const [id, cnt] of idCounts) {
+                if (cnt > 1) findings.push({ rule: 'duplicate-id', severity: 'blocking', message: 'Duplicate id "' + id + '" (' + cnt + ' elements)', selector: '#' + id });
+              }
+              for (const el of document.querySelectorAll('[tabindex]')) {
+                const tv = Number(el.getAttribute('tabindex'));
+                if (tv > 0) findings.push({ rule: 'tabindex-positive', severity: 'warning', message: 'Avoid positive tabindex="' + tv + '"' });
+              }
+              for (const btn of document.querySelectorAll('button, a[href]')) {
+                const name = (btn.innerText || btn.getAttribute('aria-label') || btn.getAttribute('title') || '').trim();
+                if (!name) findings.push({ rule: 'accessible-name', severity: 'blocking', message: btn.tagName.toLowerCase() + ' has no accessible name' });
+              }
+              for (const inp of document.querySelectorAll('input:not([type=hidden]),select,textarea')) {
+                if (!inp.labels?.length && !inp.getAttribute('aria-label') && !inp.getAttribute('aria-labelledby')) {
+                  findings.push({ rule: 'form-label', severity: 'blocking', message: 'Form control missing label: ' + (inp.name || inp.id || inp.type) });
+                }
+              }
+              for (const img of document.querySelectorAll('img:not([alt])')) {
+                findings.push({ rule: 'image-alt', severity: 'blocking', message: 'Image missing alt attribute: ' + (img.getAttribute('src') || '') });
+              }
+              // WCAG relative luminance contrast sampling on visible text blocks
+              const parseRgb = (s) => {
+                const m = /rgba?((d+),s*(d+),s*(d+)(?:,s*([d.]+))?)/.exec(s || '');
+                if (!m) return null;
+                return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+              };
+              const lum = ({ r, g, b }) => {
+                const toLin = (c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+                return 0.2126 * toLin(r) + 0.7152 * toLin(g) + 0.0722 * toLin(b);
+              };
+              const getBg = (el) => {
+                let cur = el;
+                while (cur) {
+                  const rgb = parseRgb(window.getComputedStyle(cur).backgroundColor);
+                  if (rgb && rgb.a > 0.85) return rgb;
+                  cur = cur.parentElement;
+                }
+                return { r: 255, g: 255, b: 255, a: 1 };
+              };
+              let checkedContrastCount = 0;
+              for (const el of [...document.querySelectorAll('h1,h2,h3,p,a,button,label')].slice(0, 40)) {
+                if (!(el.innerText || '').trim()) continue;
+                const r = el.getBoundingClientRect();
+                if (!r.width || !r.height) continue;
+                const cs = window.getComputedStyle(el);
+                const fg = parseRgb(cs.color);
+                if (!fg) continue;
+                const bg = getBg(el);
+                const l1 = lum(fg);
+                const l2 = lum(bg);
+                const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+                checkedContrastCount++;
+                const fontSize = parseFloat(cs.fontSize || '16');
+                const minRatio = fontSize >= 24 ? 3.0 : 4.5;
+                if (ratio < minRatio) {
+                  findings.push({ rule: 'color-contrast', severity: 'warning', message: 'Low contrast ratio ' + ratio.toFixed(2) + ':1 (< ' + minRatio + ':1) on "' + el.innerText.trim().slice(0, 40) + '"' });
+                }
+              }
+              return { findings, checkedContrastCount, elementCount: document.querySelectorAll('*').length };
+            }`
+          );
+          for (const f of audit.findings) {
+            findings.push({
+              id: findingId(engine, f.rule, route, f.message),
+              engine,
+              severity: f.severity,
+              rule: f.rule,
+              message: f.message,
+              route,
+              ...f.selector ? { selector: f.selector } : {}
+            });
+          }
+          metrics = { checkedContrastCount: audit.checkedContrastCount, elementCount: audit.elementCount, findingCount: findings.length };
+          limitations = [
+            "Automated checks do not replace manual WCAG 2.2 AA review, screen-reader testing, or keyboard focus-order verification."
+          ];
+          status = findings.some((f) => f.severity === "blocking") ? "FAIL" : findings.length > 0 ? "WARN" : "PASS";
+        } else if (engine === "responsive") {
+          let overflowCount = 0;
+          let smallTouchCount = 0;
+          for (const vp of RESPONSIVE_PROFILES) {
+            await cdp.send("Emulation.setDeviceMetricsOverride", {
+              width: vp.width,
+              height: vp.height,
+              deviceScaleFactor: 1,
+              mobile: vp.mobile
+            });
+            const check = await evalInPage(
+              browser,
+              `(isMobile) => {
+                const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+                const smallTargets = [];
+                if (isMobile) {
+                  for (const el of document.querySelectorAll('button, a[href], input:not([type=hidden]), select')) {
+                    const r = el.getBoundingClientRect();
+                    if (!r.width || !r.height) continue;
+                    if (r.width < 28 || r.height < 28) {
+                      smallTargets.push((el.innerText || el.getAttribute('aria-label') || el.tagName).trim().slice(0, 30) + ' (' + Math.round(r.width) + 'x' + Math.round(r.height) + ')');
+                    }
+                  }
+                }
+                return { overflow, scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth, smallTargets: smallTargets.slice(0, 10) };
+              }`,
+              vp.mobile
+            );
+            if (check.overflow) {
+              overflowCount++;
+              findings.push({
+                id: findingId(engine, "horizontal-overflow", route, vp.name),
+                engine,
+                severity: "blocking",
+                rule: "horizontal-overflow",
+                message: `Horizontal overflow at ${vp.name} (${check.scrollWidth}px > ${check.innerWidth}px)`,
+                route
+              });
+            }
+            for (const st of check.smallTargets) {
+              smallTouchCount++;
+              findings.push({
+                id: findingId(engine, "touch-target-size", route, `${vp.name}:${st}`),
+                engine,
+                severity: "warning",
+                rule: "touch-target-size",
+                message: `Small touch target at ${vp.name}: ${st}`,
+                route
+              });
+            }
+          }
+          await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+          metrics = { profilesTested: RESPONSIVE_PROFILES.length, overflowCount, smallTouchCount };
+          limitations = ["Device emulation is distinct from real mobile/tablet device verification."];
+          status = overflowCount > 0 ? "FAIL" : smallTouchCount > 0 ? "WARN" : "PASS";
+        } else if (engine === "performance") {
+          const perf = await evalInPage(
+            browser,
+            `() => {
+              const nav = performance.getEntriesByType('navigation')[0];
+              const paint = performance.getEntriesByName('first-contentful-paint')[0];
+              const res = performance.getEntriesByType('resource');
+              const totalTransferBytes = res.reduce((acc, r) => acc + (r.transferSize || 0), 0);
+              return {
+                ttfbMs: nav ? Math.round(nav.responseStart - nav.startTime) : 0,
+                domContentLoadedMs: nav ? Math.round(nav.domContentLoadedEventEnd - nav.startTime) : 0,
+                loadMs: nav ? Math.round(nav.loadEventEnd - nav.startTime) : 0,
+                fcpMs: paint ? Math.round(paint.startTime) : 0,
+                resourceCount: res.length,
+                totalTransferBytes,
+              };
+            }`
+          );
+          const maxLoad = opts.perfBudget?.maxLoadMs ?? 4e3;
+          const maxTtfb = opts.perfBudget?.maxTtfbMs ?? 1500;
+          const maxApi = opts.perfBudget?.maxApiLatencyMs ?? 1e3;
+          if (perf.loadMs > maxLoad) {
+            findings.push({
+              id: findingId(engine, "load-budget", route, String(perf.loadMs)),
+              engine,
+              severity: "warning",
+              rule: "load-budget",
+              message: `Load time ${perf.loadMs}ms exceeded budget ${maxLoad}ms`,
+              route
+            });
+          }
+          if (perf.ttfbMs > maxTtfb) {
+            findings.push({
+              id: findingId(engine, "ttfb-budget", route, String(perf.ttfbMs)),
+              engine,
+              severity: "warning",
+              rule: "ttfb-budget",
+              message: `TTFB ${perf.ttfbMs}ms exceeded budget ${maxTtfb}ms`,
+              route
+            });
+          }
+          for (const api of apiLatencies) {
+            if (api.durationMs > maxApi) {
+              findings.push({
+                id: findingId(engine, "slow-api", route, api.url),
+                engine,
+                severity: "warning",
+                rule: "slow-api",
+                message: `Slow API response (${api.durationMs}ms > ${maxApi}ms): ${api.url}`,
+                route
+              });
+            }
+          }
+          metrics = { ...perf, apiCallsObserved: apiLatencies.length };
+          limitations = ["Browser-level timings are not a substitute for load, stress, or soak testing (k6/Locust/JMeter)."];
+          status = findings.length > 0 ? "WARN" : "PASS";
+        } else if (engine === "security") {
+          const docHeaders = [...responseHeaders.values()][0] ?? {};
+          const recommended = ["content-security-policy", "x-content-type-options", "x-frame-options"];
+          for (const h of recommended) {
+            if (!docHeaders[h]) {
+              findings.push({
+                id: findingId(engine, "missing-header", route, h),
+                engine,
+                severity: "warning",
+                rule: "missing-header",
+                message: `Missing recommended security header: ${h}`,
+                route
+              });
+            }
+          }
+          if (isHttps && !docHeaders["strict-transport-security"]) {
+            findings.push({
+              id: findingId(engine, "missing-hsts", route, "hsts"),
+              engine,
+              severity: "warning",
+              rule: "missing-hsts",
+              message: "Missing Strict-Transport-Security header on HTTPS response",
+              route
+            });
+          }
+          const cookieRes = await cdp.send(
+            "Storage.getCookies"
+          );
+          for (const c of cookieRes.cookies ?? []) {
+            if (/session|auth|token|jwt|sid/i.test(c.name) && !c.httpOnly) {
+              findings.push({
+                id: findingId(engine, "cookie-no-httponly", route, c.name),
+                engine,
+                severity: "warning",
+                rule: "cookie-no-httponly",
+                message: `Auth-like cookie "${c.name}" is missing HttpOnly`,
+                route
+              });
+            }
+            if (isHttps && !c.secure) {
+              findings.push({
+                id: findingId(engine, "cookie-no-secure", route, c.name),
+                engine,
+                severity: "warning",
+                rule: "cookie-no-secure",
+                message: `Cookie "${c.name}" is missing Secure flag on HTTPS`,
+                route
+              });
+            }
+          }
+          const storageHits = await evalInPage(
+            browser,
+            `() => {
+              const hits = [];
+              const jwtRe = /eyJ[A-Za-z0-9_-]{8,}.eyJ[A-Za-z0-9_-]{8,}./;
+              for (const [label, store] of [['localStorage', window.localStorage], ['sessionStorage', window.sessionStorage]]) {
+                for (let i = 0; i < store.length; i++) {
+                  const k = store.key(i) || '';
+                  const v = store.getItem(k) || '';
+                  if (jwtRe.test(v)) hits.push(label + ':' + k + ' (JWT-like token)');
+                  else if (/password|secret|private_key/i.test(k)) hits.push(label + ':' + k + ' (sensitive key name)');
+                }
+              }
+              return hits;
+            }`
+          );
+          for (const hit of storageHits) {
+            findings.push({
+              id: findingId(engine, "client-storage-secret", route, hit),
+              engine,
+              severity: "warning",
+              rule: "client-storage-secret",
+              message: `Sensitive-looking value in client storage: ${hit}`,
+              route
+            });
+          }
+          for (const co of [...new Set(crossOriginCalls)]) {
+            findings.push({
+              id: findingId(engine, "cross-origin-api", route, co),
+              engine,
+              severity: "info",
+              rule: "cross-origin-api",
+              message: `Cross-origin API call observed: ${co}`,
+              route
+            });
+          }
+          metrics = {
+            cookiesChecked: (cookieRes.cookies ?? []).length,
+            crossOriginCallCount: crossOriginCalls.length,
+            findingCount: findings.length
+          };
+          limitations = [
+            "Passive, non-destructive browser checks only; does not replace OWASP ZAP scans or specialist penetration testing."
+          ];
+          status = findings.some((f) => f.severity === "blocking") ? "FAIL" : findings.some((f) => f.severity === "warning") ? "WARN" : "PASS";
+        } else if (engine === "visual") {
+          fs4.mkdirSync(baselinesDir, { recursive: true });
+          restrictPermissions(baselinesDir, true);
+          fs4.mkdirSync(opts.outDir, { recursive: true });
+          const shot = await cdp.send("Page.captureScreenshot", { format: "png" });
+          const currentBuf = Buffer.from(shot.data ?? "", "base64");
+          const key = `visual-${slug(route)}.png`;
+          const baselinePath = path4.join(baselinesDir, key);
+          const currentPath = path4.join(opts.outDir, `current-${key}`);
+          fs4.writeFileSync(currentPath, currentBuf);
+          if (!fs4.existsSync(baselinePath) || opts.approveBaselines) {
+            fs4.writeFileSync(baselinePath, currentBuf);
+            restrictPermissions(baselinePath, false);
+            metrics = { baselineCreated: true, diffPercent: 0 };
+            status = "PASS";
+          } else {
+            const baselineBuf = fs4.readFileSync(baselinePath);
+            const diff = comparePngBuffers(baselineBuf, currentBuf, 12);
+            if (!diff.supported) {
+              status = "UNSUPPORTED";
+              metrics = { supported: false };
+            } else {
+              metrics = {
+                diffPercent: diff.diffPercent,
+                changedPixels: diff.changedPixels,
+                totalPixels: diff.totalPixels,
+                sizeChanged: diff.sizeChanged,
+                thresholdPercent: threshold
+              };
+              if (diff.sizeChanged || diff.diffPercent > threshold) {
+                status = "FAIL";
+                findings.push({
+                  id: findingId(engine, "visual-regression", route, String(diff.diffPercent)),
+                  engine,
+                  severity: "blocking",
+                  rule: "visual-regression",
+                  message: diff.sizeChanged ? `Screenshot dimensions changed against baseline (${key})` : `Visual diff ${diff.diffPercent}% exceeded threshold ${threshold}% (${diff.changedPixels} pixels changed)`,
+                  route,
+                  evidence: path4.basename(currentPath)
+                });
+              }
+            }
+          }
+          limitations = [
+            "Pixel comparison detects visual drift against approved baselines; dynamic timestamps or animations may require stable test data."
+          ];
+        }
+        results.push({
+          engine,
+          status,
+          route,
+          durationMs: Date.now() - t0,
+          findings,
+          metrics,
+          limitations
+        });
+      }
+    } finally {
+      await browser?.close();
+    }
+  }
+  return results;
+}
+
+// src/intelligence.ts
+import { execFileSync as execFileSync2 } from "node:child_process";
+import fs5 from "node:fs";
+import path5 from "node:path";
+var IGNORED_DIRS = /* @__PURE__ */ new Set(["node_modules", "dist", ".git", ".angular", "bin", "obj", "coverage", ".rishvi-qa", "qa-report"]);
+function walkFiles(root, exts, out = []) {
+  if (!fs5.existsSync(root)) return out;
+  for (const entry of fs5.readdirSync(root, { withFileTypes: true })) {
+    if (IGNORED_DIRS.has(entry.name)) continue;
+    const full = path5.join(root, entry.name);
+    if (entry.isDirectory()) {
+      walkFiles(full, exts, out);
+    } else if (exts.has(path5.extname(entry.name).toLowerCase())) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+function getGitChangedFiles(repoPath, diffRef) {
+  try {
+    const args = diffRef ? ["diff", "--name-only", diffRef] : ["status", "--porcelain"];
+    const raw = execFileSync2("git", ["-C", repoPath, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 5e3
+    });
+    if (diffRef) {
+      return raw.split("\n").map((l) => l.trim()).filter(Boolean);
+    }
+    return raw.split("\n").map((l) => l.slice(3).trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+function extractFieldsFromSource(content) {
+  const fields = [];
+  const seen = /* @__PURE__ */ new Set();
+  const tagRe = /<(input|select|textarea)\b([^>]*)>/gi;
+  let m;
+  while (m = tagRe.exec(content)) {
+    const tag = (m[1] ?? "input").toLowerCase();
+    const attrs = m[2] ?? "";
+    const type = /\btype\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1]?.toLowerCase() ?? (tag === "input" ? "text" : tag);
+    if (type === "hidden" || type === "submit" || type === "button") continue;
+    const testId = /\bdata-testid\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+    const id = /\bid\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+    const name = /\bname\s*=\s*["']([^"']+)["']/i.exec(attrs)?.[1];
+    const selector = testId ? `[data-testid=${testId}]` : id ? `#${id}` : name ? `${tag}[name="${name}"]` : "";
+    if (!selector || seen.has(selector)) continue;
+    seen.add(selector);
+    const field = {
+      name: testId ?? id ?? name ?? type,
+      selector,
+      type,
+      required: /\brequired\b/i.test(attrs) || /Validators\.required/i.test(content),
+      email: type === "email" || /email/i.test(name ?? "") || /email/i.test(id ?? "")
+    };
+    const minLen = /\bminlength\s*=\s*["']?(\d+)/i.exec(attrs)?.[1];
+    const maxLen = /\bmaxlength\s*=\s*["']?(\d+)/i.exec(attrs)?.[1];
+    if (minLen) field.minLength = Number(minLen);
+    if (maxLen) field.maxLength = Number(maxLen);
+    fields.push(field);
+  }
+  return fields;
+}
+function extractApiCalls(content) {
+  const calls = [];
+  const seen = /* @__PURE__ */ new Set();
+  const re = /http\s*\.\s*(get|post|put|patch|delete)\s*(?:<[\s\S]{0,200}?>)?\s*\(\s*[`'"]([^`'"]+)[`'"]/gi;
+  let m;
+  while (m = re.exec(content)) {
+    const method = (m[1] ?? "GET").toUpperCase();
+    const rawUrl = (m[2] ?? "").split("?")[0].replace(/\$\{[^}]+\}/g, ":param");
+    if (!rawUrl) continue;
+    const key = `${method} ${rawUrl}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    calls.push({ method, url: rawUrl });
+  }
+  return calls;
+}
+function extractTestIds(content) {
+  const ids = /* @__PURE__ */ new Set();
+  const re = /\bdata-testid\s*=\s*["']([^"']+)["']/gi;
+  let m;
+  while (m = re.exec(content)) {
+    if (m[1]) ids.add(m[1]);
+  }
+  return [...ids];
+}
+function extractComponentSnippet(allSource, componentName) {
+  const classRe = new RegExp(`export\\s+class\\s+${componentName}\\b`);
+  for (const [file, content] of allSource) {
+    if (!classRe.test(content)) continue;
+    const idx = content.search(classRe);
+    const before = content.slice(0, idx);
+    const decIdx = before.lastIndexOf("@Component(");
+    const start = decIdx >= 0 ? decIdx : Math.max(0, idx - 1500);
+    const nextDec = content.indexOf("@Component(", idx + 1);
+    const end = nextDec >= 0 ? nextDec : content.length;
+    let combined = content.slice(start, end);
+    const tplMatch = /\btemplateUrl\s*:\s*['"]([^'"]+)['"]/.exec(combined);
+    if (tplMatch?.[1]) {
+      const tplPath = path5.resolve(path5.dirname(file), tplMatch[1]);
+      if (fs5.existsSync(tplPath)) {
+        combined += "\n" + fs5.readFileSync(tplPath, "utf8");
+      }
+    }
+    return { file, content: combined };
+  }
+  return void 0;
+}
+function discoverDotnetEndpoints(repoPath, csFiles) {
+  const endpoints = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const file of csFiles) {
+    const content = fs5.readFileSync(file, "utf8");
+    const rel = path5.relative(repoPath, file);
+    const ctrlRoute = /\[Route\(\s*"([^"]+)"\s*\)\]/i.exec(content)?.[1] ?? "";
+    const ctrlAuth = /\[Authorize\b/i.test(content);
+    const attrRe = /\[Http(Get|Post|Put|Patch|Delete)(?:\(\s*"([^"]*)"\s*\))?\]/gi;
+    let m;
+    while (m = attrRe.exec(content)) {
+      const method = (m[1] ?? "GET").toUpperCase();
+      const sub = m[2] ?? "";
+      const combined = `/${[ctrlRoute, sub].filter(Boolean).join("/")}`.replace(/\/+/g, "/").replace(/\[controller\]/gi, path5.basename(file, ".cs").replace(/Controller$/i, "").toLowerCase());
+      const key = `${method} ${combined}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      endpoints.push({ method, path: combined, sourceFile: rel, requiresAuth: ctrlAuth, framework: "dotnet" });
+    }
+    const minRe = /\.Map(Get|Post|Put|Patch|Delete)\(\s*"([^"]+)"/gi;
+    while (m = minRe.exec(content)) {
+      const method = (m[1] ?? "GET").toUpperCase();
+      const routePath = m[2] ?? "/";
+      const key = `${method} ${routePath}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      endpoints.push({ method, path: routePath, sourceFile: rel, requiresAuth: /\.RequireAuthorization\(/i.test(content), framework: "dotnet" });
+    }
+  }
+  return endpoints;
+}
+function discoverNodeApiEndpoints(repoPath, tsJsFiles) {
+  const endpoints = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const file of tsJsFiles) {
+    const content = fs5.readFileSync(file, "utf8");
+    const rel = path5.relative(repoPath, file);
+    const re = /pathname\s*===\s*['"](\/api\/[^'"]+)['"](?:[^;\n]{0,80}method\s*===\s*['"]([A-Z]+)['"])?/g;
+    let m;
+    while (m = re.exec(content)) {
+      const p = m[1] ?? "";
+      const method = (m[2] ?? "GET").toUpperCase();
+      const key = `${method} ${p}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      endpoints.push({ method, path: p, sourceFile: rel, requiresAuth: /auth|session|token/i.test(p), framework: "node" });
+    }
+  }
+  return endpoints;
+}
+function discoverRepository(repoPath, options = {}) {
+  const absRepo = path5.resolve(repoPath);
+  const changedFiles = options.changedFiles ?? getGitChangedFiles(absRepo, options.diffRef);
+  const changedSet = new Set(changedFiles.map((f) => path5.normalize(f)));
+  const tsFiles = walkFiles(absRepo, /* @__PURE__ */ new Set([".ts", ".js", ".mjs"]));
+  const csFiles = walkFiles(absRepo, /* @__PURE__ */ new Set([".cs"]));
+  const tsContents = /* @__PURE__ */ new Map();
+  for (const file of tsFiles) {
+    try {
+      tsContents.set(file, fs5.readFileSync(file, "utf8"));
+    } catch {
+    }
+  }
+  const routes = [];
+  const seenRoutes = /* @__PURE__ */ new Set();
+  const routeEntryRe = /\{\s*path\s*:\s*['"]([^'"]*)['"]([^}]+)\}/g;
+  for (const [file, content] of tsContents) {
+    if (!/\bRoutes\b|provideRouter|RouterModule/.test(content)) continue;
+    const relRouteFile = path5.relative(absRepo, file);
+    let m;
+    while (m = routeEntryRe.exec(content)) {
+      const rawPath = m[1] ?? "";
+      const body = m[2] ?? "";
+      if (rawPath === "**" || /redirectTo\s*:/.test(body)) continue;
+      const routePath = rawPath.startsWith("/") ? rawPath : `/${rawPath}`;
+      if (seenRoutes.has(routePath)) continue;
+      seenRoutes.add(routePath);
+      const component = /\bcomponent\s*:\s*([A-Za-z0-9_]+)/.exec(body)?.[1];
+      const hasAuthGuard = /canActivate\s*:/i.test(body) || /auth|account|admin|settings|dashboard/i.test(routePath);
+      const compInfo = component ? extractComponentSnippet(tsContents, component) : void 0;
+      const relCompFile = compInfo ? path5.relative(absRepo, compInfo.file) : void 0;
+      const hitFiles = [relRouteFile, ...relCompFile ? [relCompFile] : []].filter(
+        (f) => changedSet.has(path5.normalize(f))
+      );
+      const route = {
+        path: routePath,
+        sourceFile: relRouteFile,
+        hasAuthGuard,
+        apiCalls: compInfo ? extractApiCalls(compInfo.content) : [],
+        fields: compInfo ? extractFieldsFromSource(compInfo.content) : [],
+        testIds: compInfo ? extractTestIds(compInfo.content) : [],
+        changed: hitFiles.length > 0,
+        changedFiles: [...new Set(hitFiles)]
+      };
+      if (component) route.component = component;
+      routes.push(route);
+    }
+  }
+  const endpoints = [
+    ...discoverDotnetEndpoints(absRepo, csFiles),
+    ...discoverNodeApiEndpoints(absRepo, tsFiles)
+  ];
+  const inv = {
+    schemaVersion: "1.0",
+    generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    repoPath: absRepo,
+    changedFiles,
+    routes,
+    endpoints,
+    limitations: [
+      "Static analysis identifies likely routes, forms, and API calls; it does not prove runtime behavior.",
+      "Dynamic lazy-loaded routes with computed expressions may require runtime discovery."
+    ]
+  };
+  if (options.diffRef) inv.diffRef = options.diffRef;
+  return inv;
+}
+
+// src/learning.ts
+import fs6 from "node:fs";
+import path6 from "node:path";
+var LearningStore = class {
+  data;
+  filePath;
+  constructor(cwd = process.cwd(), filePath) {
+    this.filePath = filePath ?? path6.join(cwd, ".rishvi-qa", "history.json");
+    this.data = this.load();
+  }
+  load() {
+    if (!fs6.existsSync(this.filePath)) {
+      return { version: 1, updatedAt: (/* @__PURE__ */ new Date()).toISOString(), flows: {}, defects: {}, runs: [] };
+    }
+    try {
+      const parsed = JSON.parse(fs6.readFileSync(this.filePath, "utf8"));
+      if (parsed.version === 1 && parsed.flows && parsed.defects && Array.isArray(parsed.runs)) {
+        return parsed;
+      }
+    } catch {
+    }
+    return { version: 1, updatedAt: (/* @__PURE__ */ new Date()).toISOString(), flows: {}, defects: {}, runs: [] };
+  }
+  getRouteRiskBoost(routePath) {
+    let boost = 0;
+    const reasons = [];
+    const matchingDefects = Object.values(this.data.defects).filter((d) => d.route === routePath);
+    if (matchingDefects.length > 0) {
+      boost += 30;
+      reasons.push(`historical defect recurrence on ${routePath} (${matchingDefects.length} fingerprint(s), +30)`);
+    }
+    const flakyFlows = Object.entries(this.data.flows).filter(
+      ([name, s]) => name.includes(routePath) && s.flakies > 0
+    );
+    if (flakyFlows.length > 0) {
+      boost += 15;
+      reasons.push(`historical flaky behavior on ${routePath} (+15)`);
+    }
+    return { boost, reasons };
+  }
+  computeDelta(report, defects) {
+    const prev = this.data.runs[this.data.runs.length - 1];
+    if (!prev) {
+      return {
+        newlyFailingFlows: [],
+        newlyPassingFlows: [],
+        recurringDefects: [],
+        newDefects: defects.map((d) => d.fingerprint),
+        resolvedDefects: []
+      };
+    }
+    const newlyFailingFlows = [];
+    const newlyPassingFlows = [];
+    for (const f of report.flows) {
+      const key = `${f.name}::${f.viewport}`;
+      const oldStatus = prev.flowStatuses[key];
+      if (!oldStatus) continue;
+      if (oldStatus === "PASS" && f.status !== "PASS") newlyFailingFlows.push(key);
+      if (oldStatus !== "PASS" && f.status === "PASS") newlyPassingFlows.push(key);
+    }
+    const prevSet = new Set(prev.defectFingerprints);
+    const curSet = new Set(defects.map((d) => d.fingerprint));
+    const recurringDefects = [...curSet].filter((fp) => prevSet.has(fp));
+    const newDefects = [...curSet].filter((fp) => !prevSet.has(fp));
+    const resolvedDefects = [...prevSet].filter((fp) => !curSet.has(fp));
+    return {
+      comparedToTimestamp: prev.timestamp,
+      newlyFailingFlows,
+      newlyPassingFlows,
+      recurringDefects,
+      newDefects,
+      resolvedDefects
+    };
+  }
+  recordRun(report, defects) {
+    const now = report.timestamp;
+    const flowStatuses = {};
+    for (const f of report.flows) {
+      const key = `${f.name}::${f.viewport}`;
+      flowStatuses[key] = f.status;
+      const cur = this.data.flows[key] ?? {
+        runs: 0,
+        passes: 0,
+        failures: 0,
+        flakies: 0,
+        lastStatus: f.status,
+        lastSeenAt: now
+      };
+      cur.runs += 1;
+      if (f.status === "PASS") cur.passes += 1;
+      else if (f.status === "FLAKY") cur.flakies += 1;
+      else cur.failures += 1;
+      cur.lastStatus = f.status;
+      cur.lastSeenAt = now;
+      this.data.flows[key] = cur;
+    }
+    for (const d of defects) {
+      const existing = this.data.defects[d.fingerprint];
+      if (existing) {
+        existing.lastSeenAt = now;
+        existing.totalOccurrences += d.occurrenceCount;
+      } else {
+        this.data.defects[d.fingerprint] = {
+          fingerprint: d.fingerprint,
+          title: d.title,
+          route: d.route,
+          firstSeenAt: now,
+          lastSeenAt: now,
+          totalOccurrences: d.occurrenceCount
+        };
+      }
+    }
+    this.data.runs.push({
+      timestamp: now,
+      verdict: report.verdict,
+      passed: report.summary.passed,
+      failed: report.summary.failed,
+      flaky: report.summary.flaky,
+      defectFingerprints: defects.map((d) => d.fingerprint),
+      flowStatuses
+    });
+    if (this.data.runs.length > 50) {
+      this.data.runs = this.data.runs.slice(-50);
+    }
+    this.data.updatedAt = now;
+    const dir = path6.dirname(this.filePath);
+    fs6.mkdirSync(dir, { recursive: true, mode: 448 });
+    restrictPermissions(dir, true);
+    const tmp = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;
+    fs6.writeFileSync(tmp, JSON.stringify(this.data, null, 2) + "\n", { encoding: "utf8", mode: 384 });
+    restrictPermissions(tmp, false);
+    fs6.renameSync(tmp, this.filePath);
+    restrictPermissions(this.filePath, false);
+  }
+  getData() {
+    return this.data;
+  }
+};
+
+// src/orchestrator.ts
+import fs9 from "node:fs";
+import path9 from "node:path";
+
+// src/defects.ts
+import crypto2 from "node:crypto";
+function makeFingerprint(category, route, signature) {
+  const normalized = signature.replace(/\d{4}-\d{2}-\d{2}T[\d:.]+Z/g, "<ts>").replace(/:\d+\//g, ":<port>/").trim().toLowerCase();
+  return crypto2.createHash("sha256").update(`${category}|${route}|${normalized}`).digest("hex").slice(0, 16);
+}
+function inferRoute(flowName, failedStep, steps) {
+  for (const s of [...steps, failedStep ?? "", flowName]) {
+    const m = /goto\s+(\/[^\s"]*)/.exec(s) ?? /(\/[a-zA-Z0-9_/?=&-]+)/.exec(s);
+    if (m?.[1]) return m[1].split("?")[0] ?? "/";
+  }
+  return "/";
+}
+function extractAndVerifyDefects(flows, engineResults = []) {
+  const map = /* @__PURE__ */ new Map();
+  const upsert = (record) => {
+    const existing = map.get(record.fingerprint);
+    if (existing) {
+      existing.occurrenceCount += 1;
+      for (const f of record.evidenceFiles) {
+        if (!existing.evidenceFiles.includes(f)) existing.evidenceFiles.push(f);
+      }
+      if (record.verificationStatus === "VERIFIED") existing.verificationStatus = "VERIFIED";
+      return;
+    }
+    map.set(record.fingerprint, { ...record, occurrenceCount: 1 });
+  };
+  for (const flow of flows) {
+    const firstAttempt = flow.attempts[0];
+    const stepActions = firstAttempt ? firstAttempt.steps.map((s) => s.action) : [];
+    const route = inferRoute(flow.name, flow.failedStep, stepActions);
+    const evidenceFiles = flow.artifacts.map((a) => a.file);
+    if (flow.status === "FAIL" || flow.status === "FLAKY" || flow.status === "BLOCKED" || flow.status === "ERROR") {
+      const category = flow.status === "BLOCKED" ? "policy" : "functional";
+      const verificationStatus = flow.status === "FLAKY" ? "UNCONFIRMED" : flow.status === "BLOCKED" || flow.status === "ERROR" ? "INCONCLUSIVE" : flow.attempts.length >= 2 && flow.attempts.every((a) => a.status === "FAIL") ? "VERIFIED" : "VERIFIED";
+      const sig = `${flow.name}|${flow.failedStep ?? ""}`;
+      upsert({
+        fingerprint: makeFingerprint(category, route, sig),
+        title: `${flow.status}: ${flow.name}`,
+        category,
+        severity: flow.critical ? "critical" : "medium",
+        verificationStatus,
+        lifecycle: ["SUSPECTED", "EVIDENCE_COLLECTED", "REPRODUCTION_ATTEMPTED", verificationStatus],
+        route,
+        viewport: flow.viewport,
+        expected: `Step "${flow.failedStep ?? flow.name}" succeeds`,
+        actual: flow.error ?? flow.status,
+        reproductionSteps: stepActions,
+        evidenceFiles,
+        ...flow.failureTextExcerpt ? { textExcerpt: flow.failureTextExcerpt } : {}
+      });
+    }
+    for (const issue of flow.issues) {
+      if (issue.type === "exception") {
+        upsert({
+          fingerprint: makeFingerprint("runtime-exception", route, issue.detail.split("\n")[0] ?? issue.detail),
+          title: `Uncaught runtime exception on ${route}`,
+          category: "runtime-exception",
+          severity: "critical",
+          verificationStatus: "VERIFIED",
+          lifecycle: ["SUSPECTED", "EVIDENCE_COLLECTED", "VERIFIED"],
+          route,
+          viewport: flow.viewport,
+          expected: "Zero uncaught runtime exceptions",
+          actual: issue.detail,
+          reproductionSteps: stepActions,
+          evidenceFiles
+        });
+      } else if (issue.type === "http5xx") {
+        const ep = issue.url ? new URL(issue.url).pathname : route;
+        upsert({
+          fingerprint: makeFingerprint("api-5xx", ep, `${issue.method ?? "GET"} ${issue.status ?? 500}`),
+          title: `Backend HTTP ${issue.status ?? 500} on ${issue.method ?? "GET"} ${ep}`,
+          category: "api-5xx",
+          severity: "critical",
+          verificationStatus: "VERIFIED",
+          lifecycle: ["SUSPECTED", "EVIDENCE_COLLECTED", "VERIFIED"],
+          route: ep,
+          viewport: flow.viewport,
+          expected: "Backend responds without 5xx error",
+          actual: issue.detail,
+          reproductionSteps: stepActions,
+          evidenceFiles
+        });
+      }
+    }
+  }
+  for (const er of engineResults) {
+    for (const f of er.findings) {
+      if (f.severity !== "blocking") continue;
+      upsert({
+        fingerprint: makeFingerprint(er.engine, er.route, f.rule + ":" + f.message),
+        title: `[${er.engine}] ${f.rule}: ${f.message}`,
+        category: er.engine,
+        severity: er.engine === "security" ? "high" : "medium",
+        verificationStatus: "VERIFIED",
+        lifecycle: ["SUSPECTED", "EVIDENCE_COLLECTED", "VERIFIED"],
+        route: er.route,
+        expected: `Engine "${er.engine}" rule "${f.rule}" passes`,
+        actual: f.message,
+        reproductionSteps: [`Navigate to ${er.route}`, `Run ${er.engine} engine`],
+        evidenceFiles: f.evidence ? [f.evidence] : []
+      });
+    }
+  }
+  return [...map.values()];
+}
+
+// src/html-report.ts
+function esc(value) {
+  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+function badgeColor(status) {
+  if (status === "PASS" || status === "VERIFIED") return "#1e7e34";
+  if (status === "WARN" || status === "PARTIAL" || status === "UNCONFIRMED") return "#b7791f";
+  if (status === "FAIL" || status === "ERROR") return "#c53030";
+  return "#4a5568";
+}
+function renderHtmlReport(report, extras = {}) {
+  const engines = extras.engines ?? [];
+  const defects = extras.defects ?? [];
+  const delta = extras.delta;
+  const gaps = extras.traceabilityGaps ?? [];
+  const engineCards = engines.map(
+    (e) => `<div class="card">
+        <div class="row"><strong>${esc(e.engine.toUpperCase())}</strong> \xB7 <span>${esc(e.route)}</span>
+          <span class="badge" style="background:${badgeColor(e.status)}">${esc(e.status)}</span>
+        </div>
+        <div class="muted">${e.findings.length} finding(s) \xB7 ${e.durationMs}ms</div>
+        ${e.findings.length > 0 ? `<ul>${e.findings.slice(0, 8).map((f) => `<li><b>${esc(f.rule)}</b> (${esc(f.severity)}): ${esc(f.message)}</li>`).join("")}</ul>` : '<div class="muted">No issues reported.</div>'}
+      </div>`
+  ).join("\n");
+  const defectRows = defects.map(
+    (d) => `<tr>
+        <td><code>${esc(d.fingerprint)}</code></td>
+        <td><span class="badge" style="background:${badgeColor(d.verificationStatus)}">${esc(d.verificationStatus)}</span></td>
+        <td>${esc(d.category)}</td>
+        <td>${esc(d.severity)}</td>
+        <td>${esc(d.route)}</td>
+        <td>${esc(d.title)}<br/><span class="muted">${esc(d.actual.slice(0, 220))}</span></td>
+        <td>${d.occurrenceCount}</td>
+      </tr>`
+  ).join("\n");
+  const flowRows = report.flows.map((f) => {
+    const shots = f.artifacts.map((a) => `<a href="${esc(a.file)}" target="_blank">${esc(a.kind === "failure-screenshot" ? "failure" : `a${a.attempt}`)}</a>`).join(" ");
+    return `<tr>
+        <td><span class="badge" style="background:${badgeColor(f.status)}">${esc(f.status)}</span></td>
+        <td>${esc(f.name)}</td>
+        <td>${esc(f.viewport)}</td>
+        <td>${f.critical ? "critical" : "non-critical"}</td>
+        <td>${esc(f.error ?? "\u2014")}</td>
+        <td>${shots || "\u2014"}</td>
+      </tr>`;
+  }).join("\n");
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Rishvi QA Report \u2014 ${esc(report.verdict)}</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; background: #f4f6f9; color: #1a202c; }
+    .wrap { max-width: 1120px; margin: 0 auto; padding: 24px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; background: #102a43; color: #fff; padding: 18px 24px; border-radius: 10px; }
+    .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; color: #fff; font-size: 12px; font-weight: 600; }
+    .verdict { font-size: 18px; padding: 6px 14px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 18px 0; }
+    .stat { background: #fff; border: 1px solid #d9e2ec; border-radius: 8px; padding: 14px; }
+    .stat .num { font-size: 24px; font-weight: 700; }
+    .muted { color: #627d98; font-size: 13px; }
+    section { background: #fff; border: 1px solid #d9e2ec; border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+    h2 { margin-top: 0; font-size: 17px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+    .card { border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    code { background: #edf2f7; padding: 1px 4px; border-radius: 4px; font-size: 12px; }
+    ul { margin: 8px 0 0; padding-left: 20px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <div style="font-size:20px;font-weight:700">Rishvi AI QA Report</div>
+        <div style="opacity:.85;font-size:13px">${esc(report.baseUrl)} \xB7 ${esc(report.timestamp)} \xB7 ${report.durationMs}ms</div>
+      </div>
+      <span class="badge verdict" style="background:${badgeColor(report.verdict)}">${esc(report.verdict)} (exit ${report.exitCode})</span>
+    </header>
+
+    <div class="grid">
+      <div class="stat"><div class="num">${report.summary.passed}/${report.summary.totalRuns}</div><div class="muted">Flows Passed</div></div>
+      <div class="stat"><div class="num">${report.summary.failed}</div><div class="muted">Failed</div></div>
+      <div class="stat"><div class="num">${report.summary.flaky}</div><div class="muted">Flaky</div></div>
+      <div class="stat"><div class="num">${defects.length}</div><div class="muted">Unique Defects</div></div>
+      <div class="stat"><div class="num">${engines.length}</div><div class="muted">Engine Checks</div></div>
+    </div>
+
+    ${delta ? `<section><h2>Regression Delta</h2>
+      <div class="muted">Compared to: ${esc(delta.comparedToTimestamp ?? "first recorded run")}</div>
+      <ul>
+        <li>Newly failing flows: ${delta.newlyFailingFlows.length > 0 ? esc(delta.newlyFailingFlows.join(", ")) : "none"}</li>
+        <li>Newly passing flows: ${delta.newlyPassingFlows.length > 0 ? esc(delta.newlyPassingFlows.join(", ")) : "none"}</li>
+        <li>Recurring defect fingerprints: ${delta.recurringDefects.length} \xB7 New: ${delta.newDefects.length} \xB7 Resolved: ${delta.resolvedDefects.length}</li>
+      </ul>
+    </section>` : ""}
+
+    <section>
+      <h2>Functional Flows</h2>
+      <table>
+        <thead><tr><th>Status</th><th>Flow</th><th>Viewport</th><th>Priority</th><th>Error</th><th>Screenshots</th></tr></thead>
+        <tbody>${flowRows || '<tr><td colspan="6" class="muted">No functional flows executed.</td></tr>'}</tbody>
+      </table>
+    </section>
+
+    ${defects.length > 0 ? `<section>
+      <h2>Verified &amp; Deduplicated Defects</h2>
+      <table>
+        <thead><tr><th>Fingerprint</th><th>Status</th><th>Category</th><th>Severity</th><th>Route</th><th>Details</th><th>Count</th></tr></thead>
+        <tbody>${defectRows}</tbody>
+      </table>
+    </section>` : ""}
+
+    ${engines.length > 0 ? `<section><h2>Specialized QA Engines</h2>${engineCards}</section>` : ""}
+
+    ${gaps.length > 0 ? `<section><h2>Traceability Gaps</h2><ul>${gaps.map((g) => `<li>${esc(g)}</li>`).join("")}</ul></section>` : ""}
+
+    <section>
+      <h2>Not Tested &amp; Limitations</h2>
+      <ul>${report.notTested.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>
+    </section>
+  </div>
+</body>
+</html>
+`;
+}
+
+// src/planner.ts
+function serializeStep(step) {
+  switch (step.kind) {
+    case "goto":
+      return { goto: step.target };
+    case "click":
+      return { click: step.selector };
+    case "fill":
+      return { fill: [step.selector, step.value] };
+    case "select":
+      return { select: [step.selector, step.by === "label" ? { label: step.value } : step.value] };
+    case "check":
+      return { check: step.selector };
+    case "uncheck":
+      return { uncheck: step.selector };
+    case "hover":
+      return { hover: step.selector };
+    case "scroll":
+      return { scroll: step.selector ? step.selector : { x: step.x ?? 0, y: step.y ?? 0 } };
+    case "upload":
+      return { upload: [step.selector, step.filePath] };
+    case "goBack":
+      return { goBack: true };
+    case "reload":
+      return { reload: true };
+    case "press":
+      return { press: step.key };
+    case "expectText":
+      return { expectText: step.text };
+    case "expectNotText":
+      return { expectNotText: step.text };
+    case "expectUrl":
+      return { expectUrl: step.expected };
+    case "expectVisible":
+      return { expectVisible: step.selector };
+    case "expectHidden":
+      return { expectHidden: step.selector };
+    case "expectDisabled":
+      return { expectDisabled: step.selector };
+    case "expectValue":
+      return { expectValue: [step.selector, step.value] };
+    case "expectCount":
+      return { expectCount: [step.selector, step.count] };
+    case "assertApi":
+      return {
+        assertApi: {
+          method: step.method,
+          url: step.url,
+          status: step.status,
+          ...step.bodyContains ? { bodyContains: step.bodyContains } : {}
+        }
+      };
+  }
+}
+function serializeSpec(spec) {
+  return {
+    baseUrl: spec.baseUrl,
+    flows: spec.flows.map((f) => ({
+      name: f.name,
+      critical: f.critical,
+      expectedResponses: f.expectedResponses,
+      steps: f.steps.map(serializeStep)
+    }))
+  };
+}
+function scoreRoute(route, learning) {
+  let score = 10;
+  const reasons = ["base discovery coverage (+10)"];
+  if (route.changed) {
+    score += 40;
+    reasons.push(`changed in git diff: ${route.changedFiles.join(", ")} (+40)`);
+  }
+  if (route.hasAuthGuard) {
+    score += 20;
+    reasons.push("auth/protected route signal (+20)");
+  }
+  if (route.apiCalls.some((c) => ["POST", "PUT", "PATCH", "DELETE"].includes(c.method))) {
+    score += 15;
+    reasons.push("performs state-mutating API calls (+15)");
+  }
+  if (route.fields.length > 0) {
+    score += 10;
+    reasons.push(`contains ${route.fields.length} interactive form field(s) (+10)`);
+  }
+  if (/payment|checkout|order|billing|login|register|admin/i.test(route.path)) {
+    score += 20;
+    reasons.push("critical business journey keyword (+20)");
+  }
+  if (learning) {
+    const routeBoost = learning.getRouteRiskBoost(route.path);
+    if (routeBoost.boost > 0) {
+      score += routeBoost.boost;
+      reasons.push(...routeBoost.reasons);
+    }
+  }
+  return { score, reasons };
+}
+function buildTestPlan(inventory, opts) {
+  const maxFlows = opts.maxFlows ?? 25;
+  const allowFilter = opts.includeRoutes ? new Set(opts.includeRoutes) : void 0;
+  const entries = [];
+  const gaps = [];
+  const ranked = inventory.routes.filter((r) => !allowFilter || allowFilter.has(r.path)).map((route) => ({ route, ...scoreRoute(route, opts.learning) })).sort((a, b) => b.score - a.score || a.route.path.localeCompare(b.route.path));
+  for (const { route, score, reasons } of ranked) {
+    if (entries.length >= maxFlows) break;
+    const smokeSteps = [{ kind: "goto", target: route.path }];
+    if (route.testIds[0]) {
+      smokeSteps.push({ kind: "expectVisible", selector: `[data-testid=${route.testIds[0]}]` });
+    } else {
+      smokeSteps.push({ kind: "expectUrl", expected: route.path });
+    }
+    entries.push({
+      flow: {
+        name: `Smoke: ${route.path}`,
+        critical: true,
+        expectedResponses: [],
+        steps: smokeSteps
+      },
+      route: route.path,
+      riskScore: score,
+      rationale: reasons,
+      category: "smoke"
+    });
+    const requiredOrEmail = route.fields.filter((f) => f.required || f.email);
+    if (requiredOrEmail.length > 0 && entries.length < maxFlows) {
+      const valSteps = [{ kind: "goto", target: route.path }];
+      for (const f of requiredOrEmail) {
+        if (f.email) {
+          valSteps.push({ kind: "fill", selector: f.selector, value: "not-an-email" });
+        } else if (f.type === "text") {
+          valSteps.push({ kind: "fill", selector: f.selector, value: "QA Check" });
+        }
+      }
+      valSteps.push({ kind: "expectUrl", expected: route.path });
+      entries.push({
+        flow: {
+          name: `Validation draft: ${route.path}`,
+          critical: false,
+          expectedResponses: [],
+          steps: valSteps
+        },
+        route: route.path,
+        riskScore: Math.max(5, score - 5),
+        rationale: [...reasons, "generated from static required/email field hints \u2014 review expected error message before CI gating"],
+        category: "validation"
+      });
+      gaps.push(`Route ${route.path}: confirm expected validation error text & submit selector in generated validation draft.`);
+    }
+    if (route.hasAuthGuard && route.path !== "/login") {
+      gaps.push(`Route ${route.path}: configure a saved session ("session": "<role>") and unauthenticated redirect assertion.`);
+    }
+  }
+  const calledPaths = new Set(inventory.routes.flatMap((r) => r.apiCalls.map((a) => a.url)));
+  for (const ep of inventory.endpoints) {
+    if (!calledPaths.has(ep.path)) {
+      gaps.push(`Endpoint ${ep.method} ${ep.path} (${ep.sourceFile}) has no statically matched frontend route call.`);
+    }
+  }
+  if (entries.length === 0) {
+    entries.push({
+      flow: {
+        name: "Smoke: /",
+        critical: true,
+        expectedResponses: [],
+        steps: [{ kind: "goto", target: "/" }, { kind: "expectUrl", expected: "/" }]
+      },
+      route: "/",
+      riskScore: 10,
+      rationale: ["fallback smoke flow (no routes discovered statically)"],
+      category: "smoke"
+    });
+  }
+  const spec = {
+    baseUrl: opts.baseUrl,
+    flows: entries.map((e) => e.flow)
+  };
+  return {
+    schemaVersion: "1.0",
+    generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    baseUrl: opts.baseUrl,
+    spec,
+    jsonSpec: serializeSpec(spec),
+    entries,
+    traceabilityGaps: gaps
+  };
+}
+
+// src/report.ts
+import fs7 from "node:fs";
+import path7 from "node:path";
+var DEFAULT_NOT_TESTED = [
+  "Flows or features not included in the spec",
+  "Visual baseline diffing",
+  "Full WCAG accessibility conformance",
+  "Performance budgets and load testing",
+  "Security penetration testing",
+  "Firefox, Safari, and real mobile devices",
+  "Screenshot binary content is not text-redacted"
+];
+function matchExpectedResponse(rules, method, responseUrl, status, baseUrl) {
+  if (status >= 500) return false;
+  let actualPath;
+  try {
+    actualPath = new URL(responseUrl).pathname;
+  } catch {
+    return false;
+  }
+  const upper = method.toUpperCase();
+  return rules.some((rule) => {
+    if (rule.status !== status) return false;
+    if (rule.method.toUpperCase() !== upper) return false;
+    let rulePath;
+    try {
+      rulePath = rule.url.startsWith("/") ? new URL(rule.url, baseUrl).pathname : new URL(rule.url).pathname;
+    } catch {
+      return false;
+    }
+    return actualPath === rulePath;
+  });
+}
+function classifyHttpIssue(params) {
+  const { method, url, status, resourceType, expectedResponses, baseUrl } = params;
+  if (status < 400) return null;
+  const isApi = resourceType === "XHR" || resourceType === "Fetch";
+  const detail = `${method.toUpperCase()} ${status} ${url}`;
+  if (status >= 500) {
+    return { type: "http5xx", severity: "blocking", detail, method, url, status, resourceType };
+  }
+  if (matchExpectedResponse(expectedResponses, method, url, status, baseUrl)) {
+    return { type: "http4xx", severity: "expected", detail, method, url, status, resourceType };
+  }
+  if (isApi) {
+    return { type: "http4xx", severity: "warning", detail, method, url, status, resourceType };
+  }
+  return { type: "http4xx_static", severity: "warning", detail, method, url, status, resourceType };
+}
+function computeVerdict(flows, runLevel) {
+  if (runLevel?.verdict === "ERROR") return { verdict: "ERROR", exitCode: 3 };
+  if (runLevel?.verdict === "BLOCKED") return { verdict: "BLOCKED", exitCode: 2 };
+  if (flows.some((f) => f.status === "ERROR")) return { verdict: "ERROR", exitCode: 3 };
+  if (flows.some((f) => f.status === "BLOCKED")) return { verdict: "BLOCKED", exitCode: 2 };
+  const hasFail = flows.some((f) => {
+    if (f.critical && (f.status === "FAIL" || f.status === "FLAKY")) return true;
+    return f.issues.some((i) => i.type === "exception" || i.type === "http5xx");
+  });
+  if (hasFail) return { verdict: "FAIL", exitCode: 1 };
+  const hasPartial = flows.some((f) => {
+    if (!f.critical && (f.status === "FAIL" || f.status === "FLAKY")) return true;
+    return f.issues.some((i) => i.type === "http4xx" && i.severity !== "expected");
+  });
+  if (hasPartial) return { verdict: "PARTIAL", exitCode: 1 };
+  return { verdict: "PASS", exitCode: 0 };
+}
+function buildReport(params) {
+  const { baseUrl, durationMs, browser, runLevel, redactor } = params;
+  const redact = (obj) => redactor ? redactor.redactJson(obj) : obj;
+  const flows = params.flows;
+  const { verdict, exitCode } = computeVerdict(flows, runLevel);
+  const artifacts = flows.flatMap((f) => f.artifacts);
+  const report = {
+    schemaVersion: "1.0",
+    verdict,
+    exitCode,
+    baseUrl,
+    timestamp: params.timestamp ?? (/* @__PURE__ */ new Date()).toISOString(),
+    durationMs,
+    summary: {
+      totalRuns: flows.length,
+      passed: flows.filter((f) => f.status === "PASS").length,
+      failed: flows.filter((f) => f.status === "FAIL").length,
+      flaky: flows.filter((f) => f.status === "FLAKY").length,
+      blocked: flows.filter((f) => f.status === "BLOCKED").length,
+      errored: flows.filter((f) => f.status === "ERROR").length
+    },
+    flows,
+    artifacts,
+    notTested: [...DEFAULT_NOT_TESTED]
+  };
+  if (browser !== void 0) report.browser = browser;
+  if (runLevel?.reason !== void 0) report.reason = runLevel.reason;
+  return redact(report);
+}
+function renderMarkdown(report) {
+  const lines = [
+    `# QA report: ${report.verdict}`,
+    `${report.baseUrl} \xB7 ${report.timestamp} \xB7 ${report.durationMs}ms`,
+    ""
+  ];
+  if (report.browser) {
+    lines.push(`Browser: ${report.browser}`, "");
+  }
+  if (report.reason) {
+    lines.push(`Reason: ${report.reason}`, "");
+  }
+  lines.push(
+    `${report.summary.passed}/${report.summary.totalRuns} flow runs passed (${report.summary.failed} failed, ${report.summary.flaky} flaky, ${report.summary.blocked} blocked, ${report.summary.errored} error).`,
+    ""
+  );
+  for (const flow of report.flows) {
+    lines.push(`## ${flow.status}: ${flow.name} (${flow.viewport}${flow.critical ? ", critical" : ", non-critical"})`);
+    if (flow.error) {
+      lines.push(`- Failed at \`${flow.failedStep ?? "unknown"}\`: ${flow.error}`);
+    }
+    if (flow.failureTextExcerpt) {
+      const compact = flow.failureTextExcerpt.replace(/\s+/g, " ").trim();
+      lines.push(`- Page text at failure: "${compact}"`);
+    }
+    if (flow.attempts.length > 1) {
+      lines.push(`- Attempts: ${flow.attempts.length} (${flow.attempts.map((a) => `#${a.attempt}:${a.status}`).join(", ")})`);
+    }
+    const seen = /* @__PURE__ */ new Set();
+    for (const issue of flow.issues) {
+      const label = issue.severity === "expected" ? `${issue.type} (expected)` : issue.type;
+      const line = `- ${label}: ${issue.detail}`;
+      if (!seen.has(line)) {
+        seen.add(line);
+        lines.push(line);
+      }
+    }
+    for (const art of flow.artifacts) {
+      const label = art.kind === "failure-screenshot" ? "Failure screenshot" : "Screenshot";
+      lines.push(`- ${label} (attempt ${art.attempt}): ${art.file}`);
+    }
+    lines.push("");
+  }
+  lines.push("## Not tested");
+  for (const item of report.notTested) {
+    lines.push(`- ${item}`);
+  }
+  lines.push("");
+  return lines.join("\n");
+}
+function writeAtomic(filePath, content) {
+  fs7.mkdirSync(path7.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs7.writeFileSync(tmp, content, "utf8");
+  fs7.renameSync(tmp, filePath);
+}
+function writeReportFiles(outDir, report) {
+  fs7.mkdirSync(outDir, { recursive: true });
+  const jsonPath = path7.join(outDir, "report.json");
+  const mdPath = path7.join(outDir, "report.md");
+  writeAtomic(jsonPath, JSON.stringify(report, null, 2) + "\n");
+  writeAtomic(mdPath, renderMarkdown(report));
+  return { jsonPath, mdPath };
+}
+
 // src/runner.ts
+import fs8 from "node:fs";
+import path8 from "node:path";
 var VIEWPORTS = {
   desktop: [1440, 900],
   mobile: [390, 844]
@@ -5505,7 +6882,7 @@ var InvalidSelectorError = class extends Error {
     this.name = "InvalidSelectorError";
   }
 };
-function slug(value) {
+function slug2(value) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "flow";
 }
 function formatStepLabel(step) {
@@ -5555,14 +6932,14 @@ function formatStepLabel(step) {
   }
 }
 function resolveUploadPath(rawFilePath, opts, cwd) {
-  const allowedRoot = fs5.existsSync(opts.uploadDir ?? path5.join(cwd, "qa")) ? fs5.realpathSync(opts.uploadDir ?? path5.join(cwd, "qa")) : path5.resolve(opts.uploadDir ?? path5.join(cwd, "qa"));
-  const candidate = path5.isAbsolute(rawFilePath) ? path5.resolve(rawFilePath) : path5.resolve(cwd, rawFilePath);
-  if (!fs5.existsSync(candidate) || !fs5.statSync(candidate).isFile()) {
+  const allowedRoot = fs8.existsSync(opts.uploadDir ?? path8.join(cwd, "qa")) ? fs8.realpathSync(opts.uploadDir ?? path8.join(cwd, "qa")) : path8.resolve(opts.uploadDir ?? path8.join(cwd, "qa"));
+  const candidate = path8.isAbsolute(rawFilePath) ? path8.resolve(rawFilePath) : path8.resolve(cwd, rawFilePath);
+  if (!fs8.existsSync(candidate) || !fs8.statSync(candidate).isFile()) {
     throw new StepFailureError(`upload file not found: ${rawFilePath}`);
   }
-  const realCandidate = fs5.realpathSync(candidate);
-  const rel = path5.relative(allowedRoot, realCandidate);
-  if (rel.startsWith("..") || path5.isAbsolute(rel)) {
+  const realCandidate = fs8.realpathSync(candidate);
+  const rel = path8.relative(allowedRoot, realCandidate);
+  if (rel.startsWith("..") || path8.isAbsolute(rel)) {
     throw new PolicyBlockedError(
       `upload file is outside allowed directory (${allowedRoot}); pass --upload-dir to allow another folder`
     );
@@ -6410,9 +7787,9 @@ async function runSpec(spec, opts, callbacks = {}) {
                 { timeoutMs: 5e3 }
               );
               if (fShot.data) {
-                fs5.mkdirSync(opts.outDir, { recursive: true });
+                fs8.mkdirSync(opts.outDir, { recursive: true });
                 failureScreenshotFile = `${flowId}-${vp}-attempt${attemptNum}-failure.png`;
-                fs5.writeFileSync(path5.join(opts.outDir, failureScreenshotFile), fShot.data, "base64");
+                fs8.writeFileSync(path8.join(opts.outDir, failureScreenshotFile), fShot.data, "base64");
               }
             } catch {
             }
@@ -6489,9 +7866,9 @@ async function runSpec(spec, opts, callbacks = {}) {
           try {
             const shot = await cdp.send("Page.captureScreenshot", { format: "png" }, { timeoutMs: 8e3 });
             if (shot.data) {
-              fs5.mkdirSync(opts.outDir, { recursive: true });
+              fs8.mkdirSync(opts.outDir, { recursive: true });
               screenshotFile = `${flowId}-${vp}-attempt${attemptNum}.png`;
-              fs5.writeFileSync(path5.join(opts.outDir, screenshotFile), shot.data, "base64");
+              fs8.writeFileSync(path8.join(opts.outDir, screenshotFile), shot.data, "base64");
             }
           } catch (err) {
             if (err instanceof CdpClosedError || err instanceof SettleTimeoutError) {
@@ -6533,7 +7910,7 @@ async function runSpec(spec, opts, callbacks = {}) {
   try {
     for (let fi = 0; fi < spec.flows.length; fi++) {
       const flow = spec.flows[fi];
-      const flowId = `f${String(fi + 1).padStart(2, "0")}-${slug(flow.name)}`;
+      const flowId = `f${String(fi + 1).padStart(2, "0")}-${slug2(flow.name)}`;
       for (const vp of opts.viewports) {
         if (signal?.aborted) {
           return buildReport({
@@ -6625,7 +8002,130 @@ async function runSpec(spec, opts, callbacks = {}) {
   });
 }
 
+// src/orchestrator.ts
+function writeAtomic2(filePath, content) {
+  fs9.mkdirSync(path9.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs9.writeFileSync(tmp, content, "utf8");
+  fs9.renameSync(tmp, filePath);
+}
+async function runPlatformPipeline(input) {
+  const cwd = input.cwd ?? process.cwd();
+  const learning = new LearningStore(cwd);
+  const redactor = new Redactor();
+  let inventory;
+  if (input.repoPath) {
+    inventory = discoverRepository(input.repoPath, {
+      ...input.diffRef ? { diffRef: input.diffRef } : {}
+    });
+    writeAtomic2(path9.join(input.outDir, "inventory.json"), JSON.stringify(inventory, null, 2) + "\n");
+  }
+  let spec;
+  let plan;
+  if (input.flowsPath) {
+    spec = loadSpecFile(path9.resolve(input.flowsPath));
+  } else if (inventory && input.baseUrl) {
+    plan = buildTestPlan(inventory, { baseUrl: input.baseUrl, learning });
+    spec = plan.spec;
+    writeAtomic2(path9.join(input.outDir, "plan.json"), JSON.stringify(plan, null, 2) + "\n");
+  } else {
+    throw new Error("provide either --flows <flows.json> or both --repo <path> and --url <baseUrl>");
+  }
+  for (const flow of spec.flows) {
+    for (const step of flow.steps) {
+      if ((step.kind === "fill" || step.kind === "expectValue") && step.envName) {
+        redactor.registerSecret(process.env[step.envName]);
+      }
+    }
+  }
+  const cliOpts = {
+    specPath: input.flowsPath ? path9.resolve(input.flowsPath) : path9.join(input.outDir, "plan.json"),
+    outDir: input.outDir,
+    allowHosts: input.allowHosts,
+    viewports: input.viewports,
+    stepTimeoutMs: input.stepTimeoutMs,
+    commandTimeoutMs: input.commandTimeoutMs,
+    settleTimeoutMs: input.settleTimeoutMs,
+    retries: input.retries,
+    noSandbox: input.noSandbox
+  };
+  if (input.uploadDir) cliOpts.uploadDir = input.uploadDir;
+  if (input.session) cliOpts.session = input.session;
+  if (input.chromePath) cliOpts.chromePath = input.chromePath;
+  const report = await runSpec(spec, cliOpts, { cwd, ...input.signal ? { signal: input.signal } : {} });
+  let engineResults = [];
+  if (input.engines.length > 0 && report.verdict !== "BLOCKED" && report.verdict !== "ERROR") {
+    const routes = inventory ? [...new Set(inventory.routes.slice(0, 5).map((r) => r.path))] : ["/"];
+    engineResults = await runSpecializedEngines({
+      baseUrl: spec.baseUrl,
+      routes: routes.length > 0 ? routes : ["/"],
+      engines: input.engines,
+      allowHosts: input.allowHosts,
+      outDir: input.outDir,
+      ...input.approveBaselines !== void 0 ? { approveBaselines: input.approveBaselines } : {},
+      ...input.chromePath ? { chromePath: input.chromePath } : {},
+      noSandbox: input.noSandbox,
+      settleTimeoutMs: input.settleTimeoutMs,
+      redactor,
+      cwd
+    });
+    writeAtomic2(path9.join(input.outDir, "engines.json"), JSON.stringify(redactor.redactJson(engineResults), null, 2) + "\n");
+  }
+  const defects = redactor.redactJson(extractAndVerifyDefects(report.flows, engineResults));
+  const defectsPath = path9.join(input.outDir, "defects.json");
+  writeAtomic2(defectsPath, JSON.stringify(defects, null, 2) + "\n");
+  const delta = learning.computeDelta(report, defects);
+  if (input.learn) {
+    learning.recordRun(report, defects);
+  }
+  const { jsonPath, mdPath } = writeReportFiles(input.outDir, report);
+  const htmlPath = path9.join(input.outDir, "report.html");
+  const html = renderHtmlReport(report, {
+    engines: engineResults,
+    defects,
+    delta,
+    ...plan ? { traceabilityGaps: plan.traceabilityGaps } : {}
+  });
+  writeAtomic2(htmlPath, redactor.redactText(html));
+  const out = {
+    report,
+    engineResults,
+    defects,
+    delta,
+    paths: { jsonPath, mdPath, htmlPath, defectsPath }
+  };
+  if (inventory) out.inventory = inventory;
+  if (plan) out.plan = plan;
+  return out;
+}
+
 // src/cli.ts
+var ALL_ENGINES = ["a11y", "responsive", "performance", "security", "visual"];
+function parseSubcommandFlags(args) {
+  const flags = /* @__PURE__ */ new Map();
+  for (let i = 0; i < args.length; i++) {
+    const t = args[i];
+    if (!t.startsWith("--")) continue;
+    const next = args[i + 1];
+    if (next === void 0 || next.startsWith("--")) {
+      flags.set(t, [...flags.get(t) ?? [], "true"]);
+    } else {
+      flags.set(t, [...flags.get(t) ?? [], next]);
+      i++;
+    }
+  }
+  return flags;
+}
+function parseEngineList(raw) {
+  if (!raw) return ALL_ENGINES;
+  const list = raw.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  for (const e of list) {
+    if (!ALL_ENGINES.includes(e)) {
+      throw new ConfigError(`unknown engine "${e}" (supported: ${ALL_ENGINES.join(", ")})`);
+    }
+  }
+  return list;
+}
 async function main() {
   const controller = new AbortController();
   const onSignal = (sig) => {
@@ -6635,8 +8135,121 @@ async function main() {
   };
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
+  const argv = process.argv.slice(2);
+  const sub = argv[0];
   try {
-    const opts = parseCliArgs(process.argv.slice(2));
+    if (sub === "discover") {
+      const f = parseSubcommandFlags(argv.slice(1));
+      const repo = f.get("--repo")?.[0] ?? process.cwd();
+      const diffRef = f.get("--diff")?.[0];
+      const outPath = f.get("--out")?.[0];
+      const inv = discoverRepository(repo, diffRef ? { diffRef } : {});
+      const json = JSON.stringify(inv, null, 2) + "\n";
+      if (outPath) {
+        fs10.mkdirSync(path10.dirname(path10.resolve(outPath)), { recursive: true });
+        fs10.writeFileSync(path10.resolve(outPath), json, "utf8");
+        process.stdout.write(`Discovered ${inv.routes.length} route(s), ${inv.endpoints.length} endpoint(s) \u2192 ${outPath}
+`);
+      } else {
+        process.stdout.write(json);
+      }
+      return;
+    }
+    if (sub === "plan") {
+      const f = parseSubcommandFlags(argv.slice(1));
+      const repo = f.get("--repo")?.[0] ?? process.cwd();
+      const baseUrl = f.get("--url")?.[0];
+      if (!baseUrl) throw new ConfigError("plan requires --url <baseUrl>");
+      const diffRef = f.get("--diff")?.[0];
+      const outPath = path10.resolve(f.get("--out")?.[0] ?? "qa/flows.json");
+      const inv = discoverRepository(repo, diffRef ? { diffRef } : {});
+      const learning = new LearningStore(process.cwd());
+      const plan = buildTestPlan(inv, { baseUrl, learning });
+      fs10.mkdirSync(path10.dirname(outPath), { recursive: true });
+      fs10.writeFileSync(outPath, JSON.stringify(plan.jsonSpec, null, 2) + "\n", "utf8");
+      const planMeta = outPath.replace(/\.json$/i, ".plan.json");
+      fs10.writeFileSync(planMeta, JSON.stringify(plan, null, 2) + "\n", "utf8");
+      process.stdout.write(`Planned ${plan.entries.length} flow(s) (${plan.traceabilityGaps.length} gap(s)) \u2192 ${outPath}
+`);
+      return;
+    }
+    if (sub === "engines") {
+      const f = parseSubcommandFlags(argv.slice(1));
+      const baseUrl = f.get("--url")?.[0];
+      if (!baseUrl) throw new ConfigError("engines requires --url <baseUrl>");
+      const routes = (f.get("--routes")?.[0] ?? "/").split(",").map((s) => s.trim()).filter(Boolean);
+      const engines = parseEngineList(f.get("--engines")?.[0]);
+      const outDir = path10.resolve(f.get("--out")?.[0] ?? "qa-report");
+      const allowHosts = f.get("--allow") ?? [];
+      const chromePath = f.get("--chrome")?.[0] ?? process.env.CHROME_PATH;
+      const results = await runSpecializedEngines({
+        baseUrl,
+        routes,
+        engines,
+        allowHosts,
+        outDir,
+        approveBaselines: f.has("--approve-baselines"),
+        ...chromePath ? { chromePath } : {},
+        noSandbox: f.has("--no-sandbox") || Boolean(process.env.QA_NO_SANDBOX)
+      });
+      fs10.mkdirSync(outDir, { recursive: true });
+      fs10.writeFileSync(path10.join(outDir, "engines.json"), JSON.stringify(results, null, 2) + "\n", "utf8");
+      for (const r of results) {
+        process.stdout.write(`${r.status} ${r.engine} ${r.route} (${r.findings.length} finding(s))
+`);
+      }
+      process.exitCode = results.some((r) => r.status === "FAIL" || r.status === "ERROR") ? 1 : 0;
+      return;
+    }
+    if (sub === "run") {
+      const f = parseSubcommandFlags(argv.slice(1));
+      const baseUrl = f.get("--url")?.[0];
+      const repoPath = f.get("--repo")?.[0];
+      const flowsPath = f.get("--flows")?.[0];
+      const diffRef = f.get("--diff")?.[0];
+      const outDir = path10.resolve(f.get("--out")?.[0] ?? "qa-report");
+      const engines = f.has("--engines") ? parseEngineList(f.get("--engines")?.[0]) : [];
+      const vpRaw = f.get("--viewport")?.[0] ?? "both";
+      const viewports = vpRaw === "desktop" ? ["desktop"] : vpRaw === "mobile" ? ["mobile"] : ["desktop", "mobile"];
+      const retriesRaw = f.get("--retries")?.[0];
+      const timeoutRaw = f.get("--timeout")?.[0];
+      const settleRaw = f.get("--settle-timeout")?.[0];
+      const chromePath = f.get("--chrome")?.[0] ?? process.env.CHROME_PATH;
+      const uploadDir = f.get("--upload-dir")?.[0];
+      const session = f.get("--session")?.[0];
+      const out = await runPlatformPipeline({
+        ...baseUrl ? { baseUrl } : {},
+        ...repoPath ? { repoPath } : {},
+        ...diffRef ? { diffRef } : {},
+        ...flowsPath ? { flowsPath } : {},
+        outDir,
+        allowHosts: f.get("--allow") ?? [],
+        ...uploadDir ? { uploadDir: path10.resolve(uploadDir) } : {},
+        ...session ? { session } : {},
+        engines,
+        approveBaselines: f.has("--approve-baselines"),
+        learn: f.has("--learn"),
+        viewports,
+        stepTimeoutMs: timeoutRaw ? Number(timeoutRaw) : 8e3,
+        commandTimeoutMs: 15e3,
+        settleTimeoutMs: settleRaw ? Number(settleRaw) : 1e4,
+        retries: retriesRaw !== void 0 ? Number(retriesRaw) : 1,
+        ...chromePath ? { chromePath } : {},
+        noSandbox: f.has("--no-sandbox") || Boolean(process.env.QA_NO_SANDBOX),
+        signal: controller.signal
+      });
+      for (const fl of out.report.flows) {
+        process.stdout.write(`${fl.status} ${fl.viewport} ${fl.name}
+`);
+      }
+      process.stdout.write(
+        `Verdict: ${out.report.verdict} (${out.defects.length} defect(s), ${out.engineResults.length} engine check(s)) \u2192 ${out.paths.htmlPath}
+`
+      );
+      process.exitCode = out.report.exitCode;
+      return;
+    }
+    const opts = parseCliArgs(argv);
     const spec = loadSpecFile(opts.specPath);
     const report = await runSpec(spec, opts, { signal: controller.signal });
     const { mdPath, jsonPath } = writeReportFiles(opts.outDir, report);
@@ -6653,15 +8266,9 @@ async function main() {
     process.exitCode = report.exitCode;
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (err instanceof ConfigError) {
-      process.stderr.write(`ERROR: ${msg}
+    process.stderr.write(`ERROR: ${msg}
 `);
-      process.exitCode = 3;
-    } else {
-      process.stderr.write(`ERROR: ${msg}
-`);
-      process.exitCode = 3;
-    }
+    process.exitCode = 3;
   } finally {
     process.removeListener("SIGINT", onSignal);
     process.removeListener("SIGTERM", onSignal);
